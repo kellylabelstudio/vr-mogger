@@ -89,6 +89,7 @@ namespace VRMogger
     internal sealed class AccentSwatch : RadioButton
     {
         internal Color SwatchColor { get; private set; }
+        private bool entering;
 
         internal AccentSwatch(string name, Color color)
         {
@@ -98,6 +99,20 @@ namespace VRMogger
             AutoCheck = false; AutoSize = false; Height = 36; Width = 42;
             Dock = DockStyle.Fill; Margin = new Padding(1); Cursor = Cursors.Hand;
             SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+
+        protected override void OnEnter(EventArgs e)
+        {
+            // Windows RadioButton can raise Click from OnEnter when focus moves programmatically.
+            // The palette handles arrow selection explicitly. Focus alone preserves a custom accent.
+            entering = true;
+            try { base.OnEnter(e); }
+            finally { entering = false; }
+        }
+
+        protected override void OnClick(EventArgs e)
+        {
+            if (!entering) base.OnClick(e);
         }
 
         protected override AccessibleObject CreateAccessibilityInstance()

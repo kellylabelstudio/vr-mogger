@@ -458,7 +458,7 @@ internal static class SessionTests
                     Assert(dialog.Owner == form && dialog.Modal,"Welcome was not an owned popup");
                     Button take = ButtonNamed(dialog,"TakeTour"), skip = ButtonNamed(dialog,"LookAround");
                     Assert(take.Visible && skip.Visible && dialog.CancelButton == skip,"Missing welcome actions or Escape");
-                    CheckControls(dialog,dialog);
+                    CheckControls(dialog,dialog.RectangleToScreen(dialog.ClientRectangle));
                     foreach (Button b in new[] { take,skip })
                         Assert(b.Width >= TextRenderer.MeasureText(b.Text,b.Font).Width && b.Height >= b.Font.Height+2,"Clipped welcome action");
                     if (choice == 0)
@@ -877,11 +877,11 @@ internal static class SessionTests
             form.TestRequested = delegate { }; form.SetTestAvailable(true); Application.DoEvents();
             SavePreview(form, output, "settings-preview.png");
             Assert(form.Width >= 600 && form.Height > 400, "Unexpectedly small settings window");
-            CheckControls(form, form);
+            CheckControls(form,form.RectangleToScreen(form.ClientRectangle));
             foreach (string page in new[] { "Games", "Preferences", "Appearance" })
             {
                 ButtonNamed(form, "Page" + page).PerformClick(); Application.DoEvents();
-                CheckControls(form, form);
+                CheckControls(form,form.RectangleToScreen(form.ClientRectangle));
                 SavePreview(form, output, page.ToLowerInvariant() + "-preview.png");
                 if (page == "Appearance")
                 {
@@ -1058,14 +1058,23 @@ internal static class SessionTests
             Equal(Desktop, f.Settings.ModeFor("VRChat.exe")); Equal(0, f.Displays.Writes.Count);
         }
     }
-    private static void CheckControls(Control root, Form form)
+    private static void CheckControls(Control root, Rectangle available)
     {
+        Panel scroll = root as Panel;
+        if (scroll != null && scroll.AutoScroll)
+        {
+            Assert(!scroll.HorizontalScroll.Visible,"Unexpected horizontal scrolling on " + scroll.Name);
+            Rectangle viewport = scroll.RectangleToScreen(scroll.ClientRectangle);
+            Rectangle content = scroll.RectangleToScreen(scroll.DisplayRectangle);
+            available = new Rectangle(viewport.Left,content.Top,viewport.Width,content.Height);
+        }
+        Rectangle tolerance = Rectangle.Inflate(available,2,2);
         foreach (Control c in root.Controls)
         {
             if (!c.Visible) continue;
-            Rectangle rect = form.RectangleToClient(c.RectangleToScreen(c.ClientRectangle));
-            Assert(rect.Right <= form.ClientSize.Width + 2 && rect.Bottom <= form.ClientSize.Height + 2, "Control clipped: " + c.Text);
-            CheckControls(c, form);
+            Rectangle rect = c.RectangleToScreen(c.ClientRectangle);
+            Assert(tolerance.Contains(rect),"Control clipped: " + c.GetType().Name + " " + c.Name + " " + c.Text + " at " + rect + " within " + available);
+            CheckControls(c,available);
         }
     }
 }
