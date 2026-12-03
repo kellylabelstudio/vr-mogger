@@ -59,8 +59,10 @@ namespace VRMogger
     // Native Button keeps keyboard, accessibility, mnemonic and dialog semantics.
     internal sealed class StudioButton : Button
     {
-        internal int Glyph = -1;
-        internal bool ShowGlyph = true;
+        internal int Glyph = -1, MarkerDirection = 1;
+        internal bool ShowGlyph = true, SelectedPage;
+        internal float Transition = 1;
+
         private bool hovered, pressed;
 
         internal StudioButton()
@@ -118,7 +120,44 @@ namespace VRMogger
             }
             Rectangle textBounds = ClientRectangle;
             TextFormatFlags flags = TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
-            if (Glyph >= 0 && ShowGlyph)
+            if (SelectedPage)
+            {
+                float length = (8 + 8 * Transition) * scale;
+                float offset = MarkerDirection * 7 * (1-Transition) * scale;
+                using (Pen marker = new Pen(ink,2*scale))
+                {
+                    marker.StartCap = marker.EndCap = LineCap.Round;
+                    if (ShowGlyph) g.DrawLine(marker,3*scale,(Height-length)/2+offset,3*scale,(Height+length)/2+offset);
+                    else g.DrawLine(marker,(Width-length)/2+offset,Height-3*scale,(Width+length)/2+offset,Height-3*scale);
+                }
+            }
+            if (Glyph == 4 || Glyph == 5)
+            {
+                GraphicsState state = g.Save();
+                g.TranslateTransform(Width/2f,Height/2f); g.ScaleTransform(scale,scale);
+                g.RotateTransform(32*(1-Transition));
+                using (Pen line = new Pen(ink,1.65f))
+                {
+                    line.StartCap = line.EndCap = LineCap.Round;
+                    if (Glyph == 4)
+                    {
+                        g.DrawEllipse(line,-4,-4,8,8);
+                        for (int i=0;i<8;i++) { g.DrawLine(line,0,-7,0,-9); g.RotateTransform(45); }
+                    }
+                    else
+                    {
+                        using (GraphicsPath crescent = new GraphicsPath())
+                        {
+                            crescent.AddBezier(-2,-8,-8,-7,-11,2,-5,7);
+                            crescent.AddBezier(-5,7,1,12,8,7,9,3);
+                            crescent.AddBezier(9,3,2,6,-4,1,-2,-8);
+                            g.DrawPath(line,crescent);
+                        }
+                    }
+                }
+                g.Restore(state);
+            }
+            else if (Glyph >= 0 && ShowGlyph)
             {
                 GraphicsState saved = g.Save();
                 g.TranslateTransform(13 * scale, (Height - 18 * scale) / 2f); g.ScaleTransform(scale,scale);

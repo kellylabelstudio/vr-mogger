@@ -13,7 +13,11 @@ namespace VRMogger
         private bool paused;
         private bool suppressUntilClosed;
         private bool triggerRunning;
-        private long? restoreDue;
+        private long? restoreDue, testDeadline;
+        internal bool Testing { get { return testDeadline.HasValue; } }
+        internal int TestSecondsLeft(long now)
+        { return Testing ? (int)Math.Max(0,(testDeadline.Value - now + 999) / 1000) : 0; }
+
         private int sessionDelaySeconds;
         private long retryAt;
         private bool recoveryBlocked;
@@ -28,6 +32,7 @@ namespace VRMogger
         {
             get
             {
+                if (Testing) return "Testing display mode";
                 if (recoveryBlocked) return "Recovery needs attention";
                 if (record != null && !active) return "Waiting to restore display";
                 if (active && manualHold) return "Manual Mog Mode";
@@ -71,6 +76,11 @@ namespace VRMogger
             triggerRunning = anyTrigger;
             if (!anyTrigger) suppressUntilClosed = false;
             if (recoveryBlocked) return;
+            if (Testing)
+            {
+                if (now >= testDeadline.Value) { string error; if (!TryRestore(now,out error)) Report(error); }
+                return;
+            }
             if (record != null)
             {
                 if (!active)
@@ -126,6 +136,37 @@ namespace VRMogger
             return true;
         }
 
+        internal bool BeginTest(string target, DisplayMode mode, Func<long> now, out string error)
+        {
+            if (HasSession || recoveryBlocked)
+            { error = "Finish the current display session or recovery first."; return false; }
+            if (mode == null || !displays.GetModes(target).Contains(mode))
+            { error = "That mode is unavailable. Refresh the selected monitor."; return false; }
+            Settings test = new Settings { DisplayId = target, GameMode = mode, RestoreCapturedMode = true };
+            if (!TryEnter(test,true,now(),out error)) return false;
+            testDeadline = now() + 10000;
+            Notify();
+            return true;
+        }
+
+        internal bool FinishTest(bool keep, long now, out string error)
+        {
+            error = null;
+            if (!Testing) return true;
+            if (!keep || now >= testDeadline.Value) return TryRestore(now,out error);
+            // Clearing the journal commits the explicit choice to keep this desktop mode.
+            try { recovery.Clear(); }
+            catch (Exception ex)
+            {
+                string rollback;
+                TryRestore(now,out rollback);
+                error = "Could not keep this mode: " + ex.Message + (rollback == null ? "" : "\n" + rollback);
+                return false;
+            }
+            record = null; testDeadline = null; active = false; manualHold = false; Notify();
+            return true;
+        }
+
         public bool ManualRestore(long now, out string error)
         {
             // Keep the user's manual restoration until all matching games close.
@@ -147,7 +188,7 @@ namespace VRMogger
         {
             error = null;
             if (record == null) { if (recoveryBlocked) error = "Resolve the unreadable recovery record first."; return !recoveryBlocked; }
-            active = false; manualHold = false; restoreDue = null;
+            testDeadline = null; active = false; manualHold = false; restoreDue = null;
             DisplayMode current;
             if (!displays.TryGetCurrent(record.DisplayId, out current, out error) ||
                 (!current.Equals(record.RestoreMode) && !displays.TryApply(record.DisplayId, record.RestoreMode, out error)))

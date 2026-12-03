@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Installer smoke tests require an isolated GitHub Actions runner.' }
 $repoPath = Split-Path $PSScriptRoot -Parent
 $installPath = Join-Path $env:RUNNER_TEMP ('VRMogger-install-test-' + [guid]::NewGuid().ToString('N'))
-$setupPath = Join-Path $repoPath 'dist\VRMogger-1.4.0-beta.1-Setup.exe'
+$setupPath = Join-Path $repoPath 'dist\VRMogger-1.5.0-beta.1-Setup.exe'
 $base32 = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::CurrentUser, [Microsoft.Win32.RegistryView]::Registry32)
 $uninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\VRMogger'
 $runKey = 'Software\Microsoft\Windows\CurrentVersion\Run'
@@ -36,6 +36,51 @@ try {
     $startup = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($runKey)
     try { $startup.SetValue('VRMogger', ('"' + $installedExe + '" /minimized')) }
     finally { $startup.Dispose() }
+    # Seed an existing registration, startup command and options. Exercise a legacy
+    # busy instance, then the actual installed app's graceful-exit handshake.
+    $config = Join-Path $dataPath 'config.ini'
+    $recovery = Join-Path $dataPath 'recovery.ini'
+    if ((Test-Path $config) -or (Test-Path $recovery)) { throw 'Expected an unused test profile.' }
+    $settings = "Version=4`nDisplayId64=dGVzdA==`nTriggers=`nStartMinimized=True`nAccent=AC72E4`nAutostart=True`n"
+    [IO.File]::WriteAllText($config, $settings)
+    try {
+        $legacy = [Threading.Mutex]::new($false, 'VRMogger_SingleInstance')
+        try {
+            $busy = Start-Process $setupPath -ArgumentList '/S' -Wait -PassThru
+            if ($busy.ExitCode -eq 0) { throw 'Silent setup replaced a busy legacy copy.' }
+            if ((Get-FileHash $installedExe).Hash -ne (Get-FileHash (Join-Path $repoPath 'bin\VRMogger.exe')).Hash) { throw 'Busy upgrade changed the executable.' }
+        }
+        finally { $legacy.Dispose() }
+
+        Add-Type -Name VRMoggerSmokeWindow -Namespace Testing -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+public static extern System.IntPtr FindWindow(string className, string caption);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern System.IntPtr SendMessageTimeout(System.IntPtr hwnd, uint message, System.IntPtr wp, System.IntPtr lp, uint flags, uint ms, out System.IntPtr result);
+'@
+        $old = Start-Process $installedExe -ArgumentList '--minimized' -PassThru
+        try {
+            $ready = [IntPtr]::Zero
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            while ($clock.Elapsed.TotalSeconds -lt 15 -and $ready.ToInt64() -ne 1) {
+                $hwnd = [Testing.VRMoggerSmokeWindow]::FindWindow($null, 'VRMogger.UpdateEndpoint.1')
+                if ($hwnd -ne [IntPtr]::Zero) {
+                    $null = [Testing.VRMoggerSmokeWindow]::SendMessageTimeout($hwnd,0x8053,[IntPtr]::Zero,[IntPtr]::Zero,2,500,[ref]$ready)
+                }
+                Start-Sleep -Milliseconds 100
+            }
+            if ($ready.ToInt64() -ne 1 -or $old.HasExited) { throw 'Installed app did not acknowledge its idle state.' }
+            $upgrade = Start-Process $setupPath -ArgumentList '/S' -Wait -PassThru
+            if ($upgrade.ExitCode -ne 0 -or -not $old.WaitForExit(5000)) { throw 'Graceful in-place upgrade failed.' }
+        }
+        finally { if (-not $old.HasExited) { $old.Kill(); $old.WaitForExit() }; $old.Dispose() }
+        if ([IO.File]::ReadAllText($config) -cne $settings) { throw 'Upgrade rewrote existing settings.' }
+        if ((Get-FileHash $installedExe).Hash -ne (Get-FileHash (Join-Path $repoPath 'bin\VRMogger.exe')).Hash) { throw 'Upgrade did not install the tested executable.' }
+        $startup = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($runKey)
+        try { if ($startup.GetValue('VRMogger') -ne ('"' + $installedExe + '" /minimized')) { throw 'Upgrade changed startup registration.' } }
+        finally { $startup.Dispose() }
+    }
+    finally { if (Test-Path $config) { Remove-Item $config -Force } }
     $uninstall = Start-Process (Join-Path $installPath 'Uninstall.exe') -ArgumentList '/S' -Wait -PassThru
     if ($uninstall.ExitCode -ne 0) { throw "Uninstaller exited $($uninstall.ExitCode)." }
     $watch = [Diagnostics.Stopwatch]::StartNew()
@@ -49,7 +94,7 @@ try {
         finally { $startup.Dispose() }
     }
     if (-not (Test-Path $marker)) { throw 'Uninstall unexpectedly deleted AppData settings.' }
-    'PASS Installer: per-user install, exact executable, uninstall registration, startup removal, and retained AppData.' | Tee-Object -FilePath (Join-Path $repoPath 'bin\installer-test-results.txt')
+    'PASS Installer: per-user install, exact executable, safe upgrade, preserved settings and startup, uninstall registration, startup removal, and retained AppData.' | Tee-Object -FilePath (Join-Path $repoPath 'bin\installer-test-results.txt')
 }
 finally {
     $base32.Dispose()

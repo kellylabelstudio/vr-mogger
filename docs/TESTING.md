@@ -24,3 +24,10 @@ After startup settles, run `tools/Measure-VRMogger.ps1` with the dashboard close
 ## Release record
 
 Record Windows build, GPU and driver, monitor identities/modes, scaling factors, tested games/runtime, package checksum, and results. Keep the release labelled beta until real-device checks are complete. Never label an unsigned build antivirus-safe based only on source inspection or one scan.
+
+## 1.5 upgrade and display checks
+
+1. Upgrade a 1.4 installation in a custom directory. Exit the legacy tray app when asked. Verify the executable version, directory, startup preference, profile settings and single uninstall registration.
+2. With a compatible copy running, start an upgrade while idle, with an unsaved draft, and during a game. Confirm automatic exit when idle, editable settings while waiting, and desktop restoration before replacement. Exercise Cancel while waiting. Silent deployment must return failure for a busy or legacy copy.
+3. Test the default and a different per-game override on a secondary monitor. Check Revert, Escape, closing the confirmation, Keep, and a full ten-second timeout. Repeat after unplugging the target before restoration. Reconnect it and confirm retry restores that same monitor.
+4. Tab to each switch and toggle with Space. Check sun/moon icons, screen-reader labels, each visual profile, and Windows Animation effects turned off. Compare the tray resource sampler while running the same VR scene across profiles.

@@ -50,6 +50,24 @@ namespace VRMogger
         private string artKey;
         private readonly HashSet<string> missingTitles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private bool shown, syncing;
+        private readonly InterfaceMotion motion = new InterfaceMotion();
+        private readonly ToolTip tips = new ToolTip();
+        private ComboBox profileBox;
+        private Label profileHint;
+        private Button testMode, testOverride;
+        private bool edited;
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool IsWindowEnabled(IntPtr window);
+        internal bool CanCloseForUpdate
+        {
+            get
+            {
+                return shown && !edited && processInput.TextLength == 0 && IsHandleCreated && Enabled &&
+                    (Environment.OSVersion.Platform != PlatformID.Win32NT || IsWindowEnabled(Handle));
+            }
+        }
+        private bool trialAllowed;
+        internal Action<string,DisplayMode> TestRequested;
         private ComboBox previewGame;
         private Button colorPicker, tourNext;
         private Label tourText;
@@ -78,10 +96,16 @@ namespace VRMogger
             ArrangeWindow();
             foreach (Panel page in pages) TrackFocus(page,page);
             ShowSection(0);
+            foreach (ComboBox field in new[] { monitorBox,gameBox,desktopBox,overrideBox,profileBox })
+                field.SelectionChangeCommitted += delegate { edited = true; };
+            foreach (CheckBox field in new[] { captured,steamOnly,autostart,startMinimized,logging,downloadArt })
+                field.CheckedChanged += delegate { edited = true; };
+            delay.ValueChanged += delegate { edited = true; };
+            delay.TextChanged += delegate { if (shown) edited = true; };
             Resize += delegate {
                 ArrangeWindow();
                 bool minimized = WindowState == FormWindowState.Minimized;
-                if (minimized != wasMinimized) { wasMinimized = minimized; if (shown) RefreshArtwork(); }
+                if (minimized != wasMinimized) { if (minimized) { motion.Stop(); preview.StopFlight(); } wasMinimized = minimized; if (shown) RefreshArtwork(); }
             };
         }
 
@@ -119,8 +143,16 @@ namespace VRMogger
         private static ComboBox Choice(string name)
         { return new StudioChoice { Name = name, AccessibleName = name, DropDownStyle = ComboBoxStyle.DropDownList,
             FlatStyle = FlatStyle.Flat, IntegralHeight = false, DropDownHeight = 250, Dock = DockStyle.Top, Margin = Padding.Empty }; }
-        private static CheckBox Check(string text, bool value)
-        { return new CheckBox { Text = text, Checked = value, AutoSize = true, MinimumSize = new Size(0, 25), UseVisualStyleBackColor = false }; }
+        private CheckBox Check(string text, bool value)
+        {
+            return new StudioSwitch { Text = text, AccessibleName = text, Checked = value, AccentColor = AccentColor,
+                Animate = Animate, MinimumSize = new Size(0,28), UseVisualStyleBackColor = false };
+        }
+        private void Animate(Action<float> draw)
+        {
+            if (!shown || WindowState == FormWindowState.Minimized) { draw(1); return; }
+            motion.Play(draft.Visuals,draw);
+        }
 
         private void BuildUi()
         {
@@ -155,7 +187,11 @@ namespace VRMogger
             TableLayoutPanel headings = Stack();
             title = new Label { AutoSize = true, Font = headingFont };
             subtitle = LabelFor("", false); Push(headings, title, 1); Push(headings, subtitle, 0);
-            theme = ActionButton("", delegate { draft.LightTheme = !draft.LightTheme; ApplyTheme(); }); theme.Name = "Theme";
+            theme = ActionButton("", delegate {
+                edited = true; draft.LightTheme = !draft.LightTheme; ApplyTheme();
+                AnimateButton((StudioButton)theme);
+            });
+            theme.Name = "Theme"; theme.AutoSize = false; theme.Size = new Size(40,36);
             TableLayoutPanel header = Stack(); Push(header, Line(headings, theme), 0);
             tourText = LabelFor("", false);
             Button skip = ActionButton("Skip", delegate { EndTour(); }); skip.Name = "SkipTour";
@@ -257,7 +293,7 @@ namespace VRMogger
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            if (draft != null) WindowCaption.Apply(this,draft.LightTheme,Tone(0x141517,0xf3f4f5),Tone(0xf4f5f6,0x24272b));
+            if (draft != null) WindowCaption.Apply(this,draft.LightTheme,Tone(0x101010,0xf3f4f5),Tone(0xf4f5f6,0x24272b));
         }
 
         private TableLayoutPanel Card()
@@ -302,7 +338,10 @@ namespace VRMogger
             monitorStatus = LabelFor("", false); Push(display, monitorStatus, 0);
             TableLayoutPanel mode = modeCard = Card(); Push(mode, LabelFor("Default game mode", true), 8);
             gameBox = Choice("Default Mog Mode"); Push(mode, gameBox, 6);
-            previewScope = LabelFor("", false); Push(mode,previewScope,0);
+            testMode = ActionButton("Test this mode",delegate { TestSelectedMode(gameBox.SelectedItem as DisplayMode); });
+            testMode.Name = "TestMode"; testMode.Enabled = false;
+            previewScope = LabelFor("", false); Push(mode,previewScope,6);
+            Push(mode,Line(LabelFor("",false),testMode),0);
             fieldGrid = Stack(); display.Dock = mode.Dock = DockStyle.Fill; Push(page,fieldGrid,0);
             monitorBox.SelectedIndexChanged += delegate { if (!loadingMonitors) LoadModes(); };
             gameBox.SelectedIndexChanged += delegate { UpdatePreview(); UpdateOverrideHint(); };
@@ -340,7 +379,10 @@ namespace VRMogger
             Button link = ActionButton("Link Steam artwork…", delegate { LinkSteamGame(); }); link.Name = "LinkArt";
             Push(profile, Line(LabelFor("Mode for selected game", true), link), 4);
             overrideBox = Choice("Game override"); Push(profile, overrideBox, 5);
-            overrideHint = LabelFor("", false); Push(profile, overrideHint, 0); Push(page, profile, 10);
+            overrideHint = LabelFor("", false);
+            testOverride = ActionButton("Test game mode",delegate { TestSelectedMode(overrideBox.SelectedItem as DisplayMode ?? gameBox.SelectedItem as DisplayMode); });
+            testOverride.Name = "TestOverride"; testOverride.Enabled = false;
+            Push(profile,Line(overrideHint,testOverride),0); Push(page, profile, 10);
             steamOnly = Check("Require SteamVR for automatic switching", draft.SteamVROnly); Push(page, steamOnly, 6);
             triggers.SelectedIndexChanged += delegate { LoadOverride(); SyncGamePicker(); };
             overrideBox.SelectedIndexChanged += delegate {
@@ -414,9 +456,19 @@ namespace VRMogger
                 colors.Controls.Add(swatch);
             }
             Push(palette, colors, 0); Push(page, palette, 10);
+            TableLayoutPanel visuals = Card();
+            profileBox = Choice("Visual profile"); profileBox.Width = 138;
+            profileBox.Items.AddRange(new object[] { "Low", "Balanced", "High" }); profileBox.SelectedIndex = (int)draft.Visuals;
+            profileHint = LabelFor("",false);
+            Push(visuals,Line(LabelFor("Visual profile",true), profileBox),5); Push(visuals,profileHint,0); Push(page,visuals,10);
             Push(images, LabelFor("Game artwork", true), 4);
             downloadArt = Check("Look up game titles and download missing Steam artwork", draft.DownloadArt); downloadArt.Name = "DownloadArt";
             downloadArt.CheckedChanged += delegate { draft.DownloadArt = downloadArt.Checked; RefreshArtwork(); };
+            profileBox.SelectedIndexChanged += delegate {
+                if (profileBox.SelectedIndex < 0) return;
+                edited = true; draft.Visuals = (VisualProfile)profileBox.SelectedIndex; motion.Stop(); ApplyProfile(); RefreshArtwork();
+            };
+            ApplyProfile();
             Push(images, downloadArt, 4);
             Push(images, LabelFor("Local Steam artwork is used first. Downloaded thumbnails share an 8 MiB cache.", false), 0);
             Push(page, images, 10);
@@ -424,8 +476,19 @@ namespace VRMogger
             Push(page, Line(LabelFor("Two stops through display and game setup.", false), tour), 0);
             return page;
         }
+        private void ApplyProfile()
+        {
+            bool low = draft.Visuals == VisualProfile.Low;
+            profileHint.Text = low ? "Static interface. Game artwork stays unloaded."
+                : draft.Visuals == VisualProfile.High ? "Game artwork and smoother on-demand motion." : "Game artwork and short, economical transitions.";
+            downloadArt.Enabled = !low;
+            preview.SetMotion(draft.Visuals);
+        }
+        private void AnimateButton(StudioButton button)
+        { Animate(delegate(float t) { button.Transition = t; button.Invalidate(); }); }
+
         private void SetAccent(Color color)
-        { draft.AccentRgb = color.ToArgb() & 0xffffff; ApplyTheme(); }
+        { edited = true; draft.AccentRgb = color.ToArgb() & 0xffffff; ApplyTheme(); }
         private void ShowTour(int step)
         {
             tourStep = step;
@@ -447,9 +510,9 @@ namespace VRMogger
                     Value = SteamGame.ForTrigger(name, draft).Id, AccessibleName = "Steam App ID" };
                 Button apply = ActionButton("Apply", null); apply.Location = new Point(227, 40); apply.DialogResult = DialogResult.OK;
                 link.Controls.Add(label); link.Controls.Add(id); link.Controls.Add(apply); link.AcceptButton = apply; PaintControls(link, BackColor);
-                link.HandleCreated += delegate { WindowCaption.Apply(link,draft.LightTheme,Tone(0x141517,0xf3f4f5),ForeColor); };
+                link.HandleCreated += delegate { WindowCaption.Apply(link,draft.LightTheme,Tone(0x101010,0xf3f4f5),ForeColor); };
                 if (link.ShowDialog(this) != DialogResult.OK) return;
-                draft.SteamIds.Remove(name); draft.GameTitles.Remove(name);
+                edited = true; draft.SteamIds.Remove(name); draft.GameTitles.Remove(name);
                 if (id.Value > 0) draft.SteamIds[name] = (int)id.Value;
                 SyncGamePicker(); RefreshArtwork();
             }
@@ -470,10 +533,13 @@ namespace VRMogger
 
         private void ShowSection(int index)
         {
+            bool changed = section != index;
+            ((StudioButton)nav[index]).MarkerDirection = section < index ? -1 : 1;
             section = index;
             for (int i = 0; i < pages.Length; i++) pages[i].Visible = i == index;
             pages[index].BringToFront();
             title.Text = titles[index]; subtitle.Text = subtitles[index]; ApplyTheme(); RefreshArtwork();
+            if (changed) AnimateButton((StudioButton)nav[index]);
         }
         private Color Tone(int dark, int light)
         {
@@ -482,14 +548,17 @@ namespace VRMogger
         }
         private void ApplyTheme()
         {
-            theme.Text = draft.LightTheme ? "Dark theme" : "Light theme";
+            ((StudioButton)theme).Glyph = draft.LightTheme ? 5 : 4;
+            theme.AccessibleName = draft.LightTheme ? "Switch to dark theme" : "Switch to light theme";
+            tips.SetToolTip(theme,theme.AccessibleName); theme.Invalidate();
             colorPicker.Text = "#" + draft.AccentRgb.ToString("X6") + "   Choose…";
             preview.SetAccent(AccentColor);
-            PaintControls(this, Tone(0x1c1e21, 0xf8f9fa));
-            WindowCaption.Apply(this,draft.LightTheme,Tone(0x141517,0xf3f4f5),ForeColor);
+            PaintControls(this, Tone(0x000000, 0xf8f9fa));
+            WindowCaption.Apply(this,draft.LightTheme,Tone(0x101010,0xf3f4f5),ForeColor);
             for (int i = 0; i < nav.Length; i++)
             {
-                nav[i].BackColor = i == section ? Accent.Mix(Tone(0x141517, 0xf0f1f2), AccentColor, .16) : Tone(0x141517, 0xf0f1f2);
+                ((StudioButton)nav[i]).SelectedPage = i == section;
+                nav[i].BackColor = i == section ? Accent.Mix(Tone(0x101010, 0xf0f1f2), AccentColor, .16) : Tone(0x101010, 0xf0f1f2);
                 nav[i].ForeColor = i == section ? Accent.Legible(AccentColor, nav[i].BackColor) : Tone(0xb4b6bb, 0x555a60);
                 nav[i].FlatAppearance.BorderSize = 0;
             }
@@ -498,24 +567,74 @@ namespace VRMogger
         {
             if (ctl is ModePreview) return;
             string role = ctl.Tag as string;
-            if (role == "rail") surface = Tone(0x141517, 0xf0f1f2);
-            if (role == "card") surface = Tone(0x27292d, 0xffffff);
+            if (role == "rail") surface = Tone(0x101010, 0xf0f1f2);
+            if (role == "card") surface = Tone(0x141414, 0xffffff);
             ctl.BackColor = surface;
             ctl.ForeColor = role == "muted" ? Tone(0xb2b5bc, 0x54585e) : Tone(0xf3f4f5, 0x202327);
 
             Button btn = ctl as Button;
             if (btn != null)
             {
-                btn.BackColor = role == "primary" || btn == colorPicker ? AccentColor : Tone(0x303237, 0xededef);
+                btn.BackColor = role == "primary" || btn == colorPicker ? AccentColor : Tone(0x222222, 0xededef);
                 btn.ForeColor = role == "primary" || btn == colorPicker ? Accent.Ink(AccentColor) : ctl.ForeColor;
                 if (btn.Tag is Color) { btn.BackColor = (Color)btn.Tag; btn.ForeColor = Accent.Ink(btn.BackColor); }
-                btn.FlatAppearance.BorderColor = Tone(0x46494e, 0xccced1);
+                btn.FlatAppearance.BorderColor = Tone(0x414141, 0xccced1);
                 btn.FlatAppearance.BorderSize = role == "primary" ? 0 : 1;
             }
+            StudioSwitch toggle = ctl as StudioSwitch;
+            if (toggle != null) { toggle.AccentColor = AccentColor; toggle.Invalidate(); }
             StudioChoice choice = ctl as StudioChoice;
             if (choice != null) choice.SelectionColor = AccentColor;
-            if (ctl is ListBox || ctl is ComboBox || ctl is TextBox || ctl is NumericUpDown) ctl.BackColor = Tone(0x35373b, 0xf4f5f6);
+            if (ctl is ListBox || ctl is ComboBox || ctl is TextBox || ctl is NumericUpDown) ctl.BackColor = Tone(0x202020, 0xf4f5f6);
             foreach (Control child in ctl.Controls) PaintControls(child, ctl.BackColor);
+        }
+
+        private void TestSelectedMode(DisplayMode mode)
+        {
+            DisplayTarget target = monitorBox.SelectedItem as DisplayTarget;
+            if (target == null || mode == null || !trialAllowed || TestRequested == null) return;
+            TestRequested(target.Id,mode); LoadModes();
+        }
+
+        internal void SetTestAvailable(bool available)
+        {
+            trialAllowed = available;
+            testMode.Enabled = available && TestRequested != null && current != null && gameBox.SelectedItem is DisplayMode;
+            if (testOverride != null)
+            {
+                DisplayMode mode = overrideBox.SelectedItem as DisplayMode ?? gameBox.SelectedItem as DisplayMode;
+                testOverride.Enabled = testMode.Enabled && triggers.SelectedItem != null && gameBox.Items.Contains(mode);
+            }
+        }
+
+        internal bool ConfirmMode(DisplayMode mode, Func<int> secondsLeft)
+        {
+            using (Form dialog = new Form { Text = "Keep this display mode?", Icon = Icon, Font = Font,
+                StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false, MinimizeBox = false, AutoScaleMode = AutoScaleMode.Dpi,
+                ClientSize = new Size(382,155), Padding = new Padding(18) })
+            using (System.Windows.Forms.Timer countdown = new System.Windows.Forms.Timer { Interval = 180 })
+            {
+                TableLayoutPanel content = Stack(); dialog.Controls.Add(content);
+                Push(content,LabelFor(mode.ToString(),true),9);
+                Label remaining = LabelFor("",false); Push(content,remaining,12);
+                Button revert = ActionButton("Revert now",null); revert.DialogResult = DialogResult.Cancel;
+                Button keep = ActionButton("Keep on desktop",null); keep.Tag = "primary"; keep.DialogResult = DialogResult.Yes;
+                keep.Margin = new Padding(7,0,0,0);
+                FlowLayoutPanel buttons = Flow(); buttons.Controls.Add(revert); buttons.Controls.Add(keep); Push(content,buttons,0);
+                revert.Name = "RevertNow"; keep.Name = "KeepDesktop";
+                dialog.CancelButton = revert; dialog.AcceptButton = revert;
+                PaintControls(dialog,BackColor);
+                dialog.HandleCreated += delegate { WindowCaption.Apply(dialog,draft.LightTheme,Tone(0x101010,0xf3f4f5),ForeColor); };
+                Action tick = delegate {
+                    int seconds = secondsLeft();
+                    if (seconds <= 0) dialog.DialogResult = DialogResult.Cancel;
+                    else remaining.Text = "Your previous desktop mode returns in " + seconds + (seconds == 1 ? " second." : " seconds.");
+                };
+                dialog.Shown += delegate { revert.Focus(); tick(); countdown.Start(); };
+                countdown.Tick += delegate { tick(); };
+                return dialog.ShowDialog(this) == DialogResult.Yes && secondsLeft() > 0;
+            }
         }
 
         public void SetStatus(string text) { if (status.Text != text) status.Text = text; }
@@ -534,7 +653,7 @@ namespace VRMogger
             try
             {
                 if (string.IsNullOrWhiteSpace(input)) return;
-                string name = Settings.NormalizeProcess(input);
+                string name = Settings.NormalizeProcess(input); edited = true;
                 if (Path.IsPathRooted(input))
                 {
                     try
@@ -554,7 +673,7 @@ namespace VRMogger
         {
             int index = triggers.SelectedIndex;
             if (index < 0) return;
-            string name = (string)triggers.Items[index]; draft.SteamIds.Remove(name); draft.GameTitles.Remove(name);
+            edited = true; string name = (string)triggers.Items[index]; draft.SteamIds.Remove(name); draft.GameTitles.Remove(name);
             draft.GameOverrides.Remove(name); triggers.Items.RemoveAt(index);
             if (triggers.Items.Count > 0) triggers.SelectedIndex = Math.Min(index, triggers.Items.Count - 1);
             LoadOverride();
@@ -604,7 +723,7 @@ namespace VRMogger
                 }
             }
             catch (Exception ex) { monitorStatus.Text = "Could not read display modes: " + ex.Message; }
-            UpdatePreview(); LoadOverride();
+            SetTestAvailable(trialAllowed); UpdatePreview(); LoadOverride();
         }
         private void UpdatePreview()
         {
@@ -623,12 +742,13 @@ namespace VRMogger
             string trigger = triggers.SelectedItem as string;
             bool visible = section == 0 && WindowState != FormWindowState.Minimized;
             SteamGame game = SteamGame.ForTrigger(trigger, draft);
-            string key = visible && trigger != null ? trigger + "|" + game.Id + "|" + draft.DownloadArt : "";
+            string key = visible && trigger != null && draft.Visuals != VisualProfile.Low ? trigger + "|" + game.Id + "|" + draft.DownloadArt : "";
+            if (visible && trigger != null && draft.Visuals == VisualProfile.Low) key = "low|" + trigger;
             if (artKey == key) return;
             artKey = key;
             if (artRequest != null) artRequest.Cancel();
             preview.SetArtwork(visible ? game.Title : "", null);
-            if (key.Length == 0) { preview.StopFlight(); return; }
+            if (key.Length == 0 || draft.Visuals == VisualProfile.Low) { preview.StopFlight(); return; }
             bool online = draft.DownloadArt;
             bool search = online && !missingTitles.Contains(trigger);
             CancellationTokenSource request = new CancellationTokenSource(); request.CancelAfter(35000); artRequest = request;
@@ -702,6 +822,7 @@ namespace VRMogger
         private void UpdateOverrideHint()
         {
             if (overrideHint == null) return;
+            SetTestAvailable(trialAllowed);
             string name = triggers.SelectedItem as string;
             DisplayMode saved;
             if (name == null) overrideHint.Text = "Add or select a game to choose its mode.";
@@ -747,7 +868,7 @@ namespace VRMogger
         }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { shown = false; if (artRequest != null) artRequest.Cancel(); }
+            if (disposing) { motion.Dispose(); tips.Dispose(); shown = false; if (artRequest != null) artRequest.Cancel(); }
             base.Dispose(disposing);
             if (disposing) { if (mark != null && mark.Image != null) mark.Image.Dispose(); headingFont.Dispose(); brandFont.Dispose(); strongFont.Dispose(); smallFont.Dispose(); }
         }

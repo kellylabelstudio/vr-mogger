@@ -13,6 +13,7 @@ namespace VRMogger
         private bool showCurrent;
         private readonly Button compare, artOptions;
         private readonly ContextMenuStrip artMenu;
+        private VisualProfile motionProfile = VisualProfile.Balanced;
         private readonly ToolStripItem match;
         internal event Action<Color> AccentMatched;
         private readonly Timer flightTimer = new Timer { Interval = 33 };
@@ -61,6 +62,7 @@ namespace VRMogger
             });
             match.Name = "MatchAccent"; match.Enabled = false;
             artMenu.Items.Add("Play headset flyby",null,delegate { flight.Restart(); flightTimer.Start(); Invalidate(); }).Name = "Flyby";
+            artMenu.Opening += delegate { artMenu.Items["Flyby"].Enabled = InterfaceMotion.Allowed(motionProfile); };
             StudioMenu.Apply(artMenu,false,themeAccent);
             artOptions.ContextMenuStrip = artMenu;
             artOptions.Click += delegate { artMenu.Show(artOptions,new Point(0,artOptions.Height)); };
@@ -69,6 +71,15 @@ namespace VRMogger
             Controls.Add(compare); Controls.Add(artOptions);
         }
 
+        internal void SetMotion(VisualProfile profile)
+        {
+            motionProfile = profile;
+            artOptions.Visible = profile != VisualProfile.Low;
+            bool allowed = InterfaceMotion.Allowed(profile);
+            if (!allowed) StopFlight();
+            flightTimer.Interval = profile == VisualProfile.High ? 16 : 33;
+            artMenu.Items["Flyby"].Enabled = allowed;
+        }
         internal void StopFlight() { flightTimer.Stop(); flight.Reset(); }
 
         public void SetModes(DisplayMode desktop, DisplayMode game)

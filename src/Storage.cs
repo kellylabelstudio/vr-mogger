@@ -67,6 +67,9 @@ namespace VRMogger
             if (v.TryGetValue("Accent", out hex) && hex.Length == 6 && int.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out rgb))
                 settings.AccentRgb = rgb;
             settings.DownloadArt = ReadBool(v, "DownloadArt", true);
+            string profile; VisualProfile parsed;
+            if (v.TryGetValue("VisualProfile", out profile) && Enum.TryParse(profile, true, out parsed) && Enum.IsDefined(typeof(VisualProfile), parsed))
+                settings.Visuals = parsed;
             settings.LightTheme = ReadBool(v, "LightTheme", false);
             foreach (string trigger in settings.Triggers)
             {
@@ -101,6 +104,7 @@ namespace VRMogger
             b.AppendLine("Triggers=" + string.Join("|", triggers.ToArray()));
             b.AppendLine("Accent=" + settings.AccentRgb.ToString("X6", CultureInfo.InvariantCulture));
             b.AppendLine("DownloadArt=" + settings.DownloadArt);
+            b.AppendLine("VisualProfile=" + settings.Visuals);
             b.AppendLine("LightTheme=" + settings.LightTheme);
             foreach (string trigger in triggers)
             {

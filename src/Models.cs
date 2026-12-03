@@ -43,12 +43,15 @@ namespace VRMogger
         public override string ToString() { return DeviceName.Replace(@"\\.\", "") + " - " + Name + (IsPrimary ? " (primary)" : ""); }
     }
 
+    public enum VisualProfile { Low, Balanced, High }
+
     public sealed class Settings
     {
         public string DisplayId = "";
         public List<string> Triggers = new List<string>();
         public Dictionary<string, DisplayMode> GameOverrides = new Dictionary<string, DisplayMode>(StringComparer.OrdinalIgnoreCase);
         public bool LightTheme;
+        public VisualProfile Visuals = VisualProfile.Balanced;
         public int AccentRgb = 0x91efca;
         public bool DownloadArt = true;
         public Dictionary<string, int> SteamIds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);

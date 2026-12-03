@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0-beta.1
+
+- Update an existing installation in its registered folder, stage the replacement executable, preserve settings and startup, and relaunch after an interactive upgrade. Compatible running versions respond to the installer and can wait for a game to finish or an open draft to close.
+- Try the default mode or a per-game override for ten seconds on the selected monitor. Confirm to keep that desktop mode or let the captured mode return. Record recovery information before touching the display.
+- Introduce an OLED-black workspace, sun/moon button, switch-style settings, and short on-demand transitions. Choose Low, Balanced, or High in Appearance. Low bypasses game artwork and animation entirely.
+
 ## 1.4.0-beta.1
 
 - Fix loading existing settings, game-specific modes and pending display recovery on Windows .NET Framework 4.8. Existing files use the same format.

@@ -1,15 +1,22 @@
-VR MOGGER 1.4.0-beta.1
+VR MOGGER 1.5.0-beta.1
 Kelly Label Studio x MK2XX2
 
-1. Exit any older VR Mogger from its tray menu first.
+1. Installed copy: run the new Setup EXE and click Update. Leave setup
+   open while it waits for an active session to restore. A running 1.4
+   or older copy needs a one-time Exit from its tray menu.
    Upgrading from 1.3 with a String.Split warning? Keep config.ini and
    recovery.ini. This version reads both files in place.
-2. Run VRMogger.exe. No administrator rights are needed.
+2. Portable copy: exit the old copy, replace its EXE, then run
+   VRMogger.exe. No administrator rights are needed.
 3. On a fresh install, the app sets up the primary monitor for VRChat and
    Beat Saber. You can play immediately. Skip the short tour at any time.
 4. In Display, select a game above its artwork to see its display profile.
-   In Games, browse to another executable or link its Steam App ID.
-5. In Appearance, pick any accent color or turn off online artwork.
+   Test this mode tries it on the selected monitor. Keep on desktop
+   accepts it. Revert or wait ten seconds to restore your prior mode.
+   In Games, try individual overrides with Test game mode.
+5. The sun/moon button changes theme. In Appearance, set your accent
+   and visual profile. Low skips game art and motion, Balanced is the
+   default, and High makes on-demand motion smoother.
    Save changes to keep edits. The tray runs independently of the dashboard.
 
 The app changes only the selected Windows desktop monitor. It does not

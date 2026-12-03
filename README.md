@@ -6,12 +6,12 @@ A Windows tray app that changes one selected desktop display's resolution and re
 
 ## Beta status
 
-Version **1.4.0-beta.1** fixes the Windows settings and recovery reader and brings a responsive dashboard, a native themed title bar, and a new visor icon. This is a beta: automated tests and Windows builds do not replace testing with real monitors, SteamVR, and games. No FPS improvement or fixed memory footprint is promised. The desktop display is separate from the headset's render resolution.
+Version **1.5.0-beta.1** adds guided in-place upgrades, a ten-second display test, and OLED black with native switch controls and three visual profiles. This is a beta: automated tests and Windows builds do not replace testing with real monitors, SteamVR, and games. No FPS improvement or fixed memory footprint is promised. The desktop display is separate from the headset's render resolution.
 
 ## Use it
 
-1. Close any older VR Mogger instance using its tray **Exit** menu.
-2. Install the setup package, or extract the portable ZIP and run `VRMogger.exe`.
+1. For an installed copy, run the new Setup EXE and select **Update**. Setup uses the registered folder and retains settings, pending recovery, and Windows startup registration. A running 1.4 or earlier build needs a one-time tray **Exit**. Future compatible builds can close automatically when idle, wait for a session to finish, and protect open edits. Keep the installer open while it waits. Setup reopens the app after an interactive upgrade.
+2. For a portable copy, exit the old app and replace its EXE with the file from the Portable folder.
 3. On a clean install, VR Mogger selects the primary monitor, enables VRChat and Beat Saber, and saves a supported mode. It prefers 1280 × 720 at 60 Hz and falls back to the current desktop mode. The two-step tour is optional. If the monitor cannot be configured, the dashboard opens for setup.
 4. Launch either game when ready. After all matching games close, VR Mogger restores the desktop. Use **Display** to choose a different monitor or default mode, **Games** for individual overrides, and **Preferences** for restoration and startup options. Choose **Save changes** after editing.
 
@@ -23,7 +23,19 @@ In **Games**, use **+ VRChat**, **+ Beat Saber**, or add another executable. Sel
 
 **Compare desktop** flips the preview between the current Windows mode and the selected game's draft mode. Its percentage compares desktop pixels per frame. **Artwork → Play headset flyby** sends a miniature headset across the banner. Both actions run entirely inside the preview. Switch themes in the upper right and choose **Save changes** to keep your preference.
 
+**Test this mode** under Display temporarily applies the selected default mode to the target monitor. **Test game mode** under Games tries the selected game's override or inherited default. **Revert now**, closing the confirmation, or its ten-second timeout restores the desktop captured just before the test. **Keep on desktop** leaves the tested desktop mode in effect. Save changes separately to commit your game profile. An active session or pending recovery takes priority over starting a test.
+
 ## Artwork and appearance
+
+The sun and moon switch between OLED black and light themes. Switch-style settings support the keyboard. **Appearance → Visual profile** controls only the open dashboard.
+
+| Profile | Game artwork | Motion |
+| --- | --- | --- |
+| Low | Static brand image, no game artwork loading or downloading | Instant changes |
+| Balanced (default) | Local and cached art, with downloads controlled by your switch | Short transitions and an optional flyby |
+| High | Same artwork limits and download preference | More frequent redraws during short transitions and the optional flyby |
+
+Windows reduced-motion preferences take priority. Each profile uses the same tray watcher and display recovery. Profiles are selected manually and saved with **Save changes**.
 
 Choose a game above the Display banner. VR Mogger looks for a wide hero and logo in Steam's local artwork files, including per-app hash folders. If needed, it downloads still artwork for just that game. Browsing to a Steam executable matches the installation manifest even when its filename differs from the game title. An exact store-title lookup handles other names. An ambiguous match keeps the fallback. Use **Games → Link Steam artwork** to assign the store App ID yourself.
 
@@ -33,7 +45,7 @@ Choose a game above the Display banner. VR Mogger looks for a wide hero and logo
 
 With the dashboard closed, the tray has no image renderer or artwork download loop. The watcher normally takes one native process-name snapshot every five seconds while looking for a game. During a matched session it checks the game handle every two seconds, plus a SteamVR handle if required. It scans again when a tracked process exits or a driver, process-access issue, or settings change requires it. Detection pauses when automation is paused or no triggers are configured. Pending display restoration retains its retry timer.
 
-Only one artwork load runs at a time. Changing the game, hiding the Display page, minimizing, or closing cancels the load and releases its displayed bitmaps. Hero thumbnails fit within 960 × 310 and logos within 240 × 88. Downloaded thumbnails live in an 8 MiB bounded cache under `%LocalAppData%\VRMogger\Artwork`. The renderer animates only when you choose **Play headset flyby**.
+Only one artwork load runs at a time. Changing the game, hiding the Display page, minimizing, or closing cancels the load and releases its displayed bitmaps. Hero thumbnails fit within 960 × 310 and logos within 240 × 88. Downloaded thumbnails live in an 8 MiB bounded cache under `%LocalAppData%\VRMogger\Artwork`. The game banner animates only when you choose **Play headset flyby**.
 
 For a measurement on your own hardware, run `tools/Measure-VRMogger.ps1` in PowerShell with the app in the tray. Repeat during the same VR scene. It reports process CPU time, average percentage of one CPU core, and sampled working set and private memory over 60 seconds. The measurement tool runs separately from the app.
 

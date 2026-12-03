@@ -71,6 +71,84 @@ internal static class SessionTests
     private static int Main()
     {
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
+        Test("A test lasts ten seconds and cannot be taken over by a game", delegate {
+            Fixture f = new Fixture(); string error;
+            Assert(f.Controller.BeginTest("laptop",Game,delegate { return 100; },out error),error);
+            Equal(Desktop,f.Recovery.Record.RestoreMode); Equal(10,f.Controller.TestSecondsLeft(100));
+            f.Controller.Tick("VRChat.exe",f.Settings,10099); Assert(f.Controller.Testing,"Reverted early");
+            f.Controller.Tick("VRChat.exe",f.Settings,10100); Equal(Desktop,f.Displays.Current["laptop"]);
+            Assert(!f.Controller.HasSession && f.Recovery.Record == null,"Test journal retained");
+        });
+        Test("Keep commits only a timely choice; cancel and late keep restore", delegate {
+            foreach (int choice in new[] { 0,1,2 })
+            {
+                Fixture f = new Fixture(); string error;
+                Assert(f.Controller.BeginTest("external",Game,delegate { return 0; },out error),error);
+                Assert(f.Controller.FinishTest(choice != 0,choice == 2 ? 10000 : 9000,out error),error);
+                Equal(choice == 1 ? Game : new DisplayMode(2560,1440,144),f.Displays.Current["external"]);
+                Equal(Desktop,f.Displays.Current["laptop"]); Assert(!f.Controller.Testing && !f.Controller.HasSession,"Still in test");
+            }
+        });
+        Test("Trial verifies support, session ownership and recovery before applying", delegate {
+            Fixture f = new Fixture(); string error;
+            Assert(!f.Controller.BeginTest("laptop",new DisplayMode(777,666,55),delegate { return 0; },out error),"Unlisted mode accepted");
+            f.Recovery.FailSave = true; Assert(!f.Controller.BeginTest("laptop",Game,delegate { return 0; },out error),"Missing journal ignored");
+            Equal(0,f.Displays.Writes.Count);
+            f.Recovery.FailSave = false; f.Controller.Tick(true,f.Settings,11000);
+            Assert(!f.Controller.BeginTest("external",Game,delegate { return 12000; },out error),"Trial replaced an active game session");
+            Equal("laptop",f.Recovery.Record.DisplayId);
+        });
+        Test("Test rollback survives unplug and restart; failed keep restores", delegate {
+            Fixture f = new Fixture(); string error;
+            Assert(f.Controller.BeginTest("laptop",Game,delegate { return 0; },out error),error);
+            f.Displays.Current.Remove("laptop"); Assert(!f.Controller.FinishTest(false,10000,out error),"Offline monitor restored");
+            SessionController next = new SessionController(f.Displays,f.Recovery);
+            Equal(Desktop,next.LoadRecovery().RestoreMode); f.Displays.Current["laptop"] = Game;
+            Assert(next.TryRestore(11000,out error),error); Equal(Desktop,f.Displays.Current["laptop"]);
+            Assert(next.BeginTest("laptop",Game,delegate { return 12000; },out error),error);
+            f.Recovery.FailClear = true; Assert(!next.FinishTest(true,12100,out error),"Unjournaled keep");
+            Equal(Desktop,f.Displays.Current["laptop"]); Assert(next.HasSession,"Retry marker lost");
+            f.Recovery.FailClear = false; next.Tick(false,f.Settings,22200); Assert(!next.HasSession,"Retry did not clear");
+        });
+        Test("Visual profiles migrate, round trip, and tolerate unknown names", delegate {
+            string dir = TempFolder();
+            try {
+                SettingsStore store = new SettingsStore(dir);
+                Equal(VisualProfile.Balanced,store.Load().Visuals);
+                foreach (VisualProfile value in Enum.GetValues(typeof(VisualProfile)))
+                { store.Save(new Settings { Visuals = value, DownloadArt = false }); Equal(value,store.Load().Visuals); Assert(!store.Load().DownloadArt,"Profile changed artwork consent"); }
+                File.WriteAllText(store.ConfigPath,"VisualProfile=99\n"); Equal(VisualProfile.Balanced,store.Load().Visuals);
+            } finally { Directory.Delete(dir,true); }
+        });
+        Test("Low profile skips the artwork loader; edits and theme switches are preserved", LowProfile);
+        Test("Native display test button routes selection and countdown safely reverts", TestDialogFlow);
+        Test("Unanswered modal test restores the simulated desktop after ten real seconds", delegate {
+            Fixture f = new Fixture(); string error;
+            using (SettingsForm form = new SettingsForm(f.Settings,f.Displays,delegate { return null; },SystemIcons.Application))
+            {
+                form.Show(); Application.DoEvents();
+                System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+                Func<long> now = delegate { return clock.ElapsedMilliseconds; };
+                Assert(f.Controller.BeginTest("laptop",Game,now,out error),error);
+                bool keep = form.ConfirmMode(Game,delegate { return f.Controller.TestSecondsLeft(now()); });
+                Assert(!keep && now() >= 10000,"Unanswered confirmation ended early");
+                Assert(f.Controller.FinishTest(keep,now(),out error),error);
+                Equal(Desktop,f.Displays.Current["laptop"]); Equal(2,f.Displays.Writes.Count);
+            }
+        });
+        Test("Low transitions finish immediately and visible transitions stop updating", delegate {
+            using (InterfaceMotion animation = new InterfaceMotion())
+            {
+                int calls = 0; float progress = 0;
+                Action<float> frame = delegate(float t) { progress = t; calls++; };
+                animation.Play(VisualProfile.Low,frame); Equal(1,calls); Equal(1f,progress);
+                animation.Play(VisualProfile.High,frame);
+                WaitFor(delegate { return progress == 1; }); int finished = calls;
+                System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+                while (clock.ElapsedMilliseconds < 180) { Application.DoEvents(); Thread.Sleep(10); }
+                Equal(finished,calls);
+            }
+        });
         Test("Idle never changes a display", delegate { Fixture f = new Fixture(); f.Controller.Tick(false, f.Settings, 0); Equal(0, f.Displays.Writes.Count); });
         Test("Selected external monitor only", delegate {
             Fixture f = new Fixture(); f.Settings.DisplayId = "external"; f.Enter();
@@ -362,6 +440,64 @@ internal static class SessionTests
     {
         string folder = TempFolder(); try { string path = Path.Combine(folder, "recovery.ini"); File.WriteAllText(path, "Version=999\n"); bool threw = false; try { new FileRecoveryStore(path).Load(); } catch (FormatException) { threw = true; } Assert(threw, "Bad recovery silently ignored"); } finally { Directory.Delete(folder, true); }
     }
+    private static void LowProfile()
+    {
+        Fixture f = new Fixture(); f.Settings.Triggers.Add("VRChat.exe"); f.Settings.Visuals = VisualProfile.Low;
+        f.Settings.DownloadArt = true; Settings saved = null;
+        string folder = TempFolder(); int requests = 0;
+        try
+        {
+            ArtworkStore art = new ArtworkStore("",folder,delegate { Interlocked.Increment(ref requests); return null; });
+            using (SettingsForm form = new SettingsForm(f.Settings,f.Displays,delegate(Settings s) { saved = s; return null; },
+                SystemIcons.Application,false,null,"",folder,art))
+            {
+                form.Show(); Application.DoEvents(); Assert(form.CanCloseForUpdate,"A clean dashboard blocked upgrade");
+                Assert(!ButtonNamed(form,"ArtworkOptions").Visible,"Low profile left artwork actions visible");
+                Equal(Color.Black.ToArgb(),form.BackColor.ToArgb());
+                ButtonNamed(form,"PageAppearance").PerformClick(); Application.DoEvents();
+                CheckBox online = (CheckBox)form.Controls.Find("DownloadArt",true)[0];
+                Assert(online is StudioSwitch && online.Checked && !online.Enabled,"Low profile lost original download choice");
+                Equal(0,requests); ComboBox profiles = (ComboBox)form.Controls.Find("Visual profile",true)[0];
+                profiles.SelectedIndex = (int)VisualProfile.High; Assert(online.Enabled,"Switch stayed disabled");
+                ButtonNamed(form,"Theme").PerformClick(); Assert(!form.CanCloseForUpdate,"Upgrade could discard edits");
+                Equal("Switch to dark theme",ButtonNamed(form,"Theme").AccessibleName);
+                online.Checked = false; ButtonNamed(form,"Save").PerformClick();
+                Assert(saved != null && saved.LightTheme && !saved.DownloadArt && saved.Visuals == VisualProfile.High,"Profile and switches did not save");
+                Equal(VisualProfile.Low,f.Settings.Visuals);
+            }
+        } finally { Directory.Delete(folder,true); }
+    }
+
+    private static void TestDialogFlow()
+    {
+        Fixture f = new Fixture(); f.Settings.Triggers.Add("VRChat.exe");
+        f.Settings.GameOverrides["VRChat.exe"] = new DisplayMode(2560,1440,144);
+        using (SettingsForm form = new SettingsForm(f.Settings,f.Displays,delegate { return null; },SystemIcons.Application))
+        {
+            form.Show(); Application.DoEvents();
+            DisplayMode requested = null; string target = null;
+            form.TestRequested = delegate(string id, DisplayMode mode) { target = id; requested = mode; };
+            form.SetTestAvailable(true); ButtonNamed(form,"TestMode").PerformClick(); Equal(Game,requested); Equal("laptop",target);
+            ButtonNamed(form,"PageGames").PerformClick(); ButtonNamed(form,"TestOverride").PerformClick();
+            Equal(new DisplayMode(2560,1440,144),requested);
+            form.SetTestAvailable(false); Assert(!ButtonNamed(form,"TestOverride").Enabled,"Active session exposed a trial button");
+            int calls = 0;
+            Assert(!form.ConfirmMode(Game,delegate { return ++calls < 3 ? 1 : 0; }),"Countdown kept the mode");
+            using (System.Windows.Forms.Timer click = new System.Windows.Forms.Timer { Interval = 60 })
+            {
+                click.Tick += delegate {
+                    foreach (Form dialog in Application.OpenForms)
+                    {
+                        Control[] found = dialog.Controls.Find("KeepDesktop",true);
+                        if (found.Length == 0) continue;
+                        click.Stop(); ((Button)found[0]).PerformClick(); break;
+                    }
+                };
+                click.Start(); Assert(form.ConfirmMode(Game,delegate { return 8; }),"Explicit keep ignored");
+            }
+            Equal(0,f.Displays.Writes.Count);
+        }
+    }
     private static void UiScreenshot()
     {
         Fixture f = new Fixture(); f.Settings.Triggers.Add("VRChat.exe"); f.Settings.Triggers.Add("Beat Saber.exe");
@@ -374,6 +510,7 @@ internal static class SessionTests
             Console.WriteLine("Settings dimensions: " + form.Width + " x " + form.Height + "; client " + form.ClientSize + "; content " + form.Controls[0].Size);
             string output = Environment.GetEnvironmentVariable("VRMOGGER_TEST_OUTPUT") ?? Path.GetDirectoryName(Application.ExecutablePath);
             Directory.CreateDirectory(output);
+            form.TestRequested = delegate { }; form.SetTestAvailable(true); Application.DoEvents();
             SavePreview(form, output, "settings-preview.png");
             Assert(form.Width >= 600 && form.Height > 400, "Unexpectedly small settings window");
             CheckControls(form, form);
@@ -523,7 +660,8 @@ internal static class SessionTests
             form.Show(); Application.DoEvents();
             Button compare = ButtonNamed(form, "CompareMode"); compare.PerformClick();
             Assert(compare.Text.Contains("Mog Mode"), "Desktop comparison was not shown");
-            ArtworkOption(form,"Flyby"); ButtonNamed(form, "Theme").PerformClick();
+            if (InterfaceMotion.Allowed(VisualProfile.Balanced)) ArtworkOption(form,"Flyby");
+            ButtonNamed(form, "Theme").PerformClick();
             ButtonNamed(form, "PageGames").PerformClick(); ButtonNamed(form, "AddVRChat").PerformClick();
             ButtonNamed(form, "AddVRChat").PerformClick(); ButtonNamed(form, "AddBeatSaber").PerformClick();
             ComboBox choice = (ComboBox)form.Controls.Find("Game override", true)[0]; choice.SelectedItem = Desktop;
