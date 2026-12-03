@@ -41,7 +41,7 @@ try {
     $config = Join-Path $dataPath 'config.ini'
     $recovery = Join-Path $dataPath 'recovery.ini'
     if ((Test-Path $config) -or (Test-Path $recovery)) { throw 'Expected an unused test profile.' }
-    $settings = "Version=4`nDisplayId64=dGVzdA==`nTriggers=`nStartMinimized=True`nAccent=AC72E4`nAutostart=True`n"
+    $settings = "Version=4`nDisplayId64=dGVzdA==`nTriggers=`nStartMinimized=True`nDebugLog=True`nAccent=AC72E4`nAutostart=True`n"
     [IO.File]::WriteAllText($config, $settings)
     try {
         $legacy = [Threading.Mutex]::new($false, 'VRMogger_SingleInstance')
@@ -88,6 +88,18 @@ public static extern System.IntPtr SendMessageTimeout(System.IntPtr hwnd, uint m
             $upgrade = Start-Process $setupPath -ArgumentList '/S' -Wait -PassThru
             $stopped = $old.WaitForExit(5000)
             if ($upgrade.ExitCode -ne 0 -or -not $stopped) {
+                $debugLog = Join-Path $dataPath 'debug.log'
+                if (Test-Path $debugLog) { Get-Content $debugLog -Tail 12 | Write-Host }
+                if (-not $stopped) {
+                    $old.Refresh()
+                    Write-Host "Previous app window: $($old.MainWindowTitle)"
+                    $probe = [IntPtr]::Zero
+                    $endpoint = [Testing.VRMoggerSmokeWindow]::FindUpdateEndpoint()
+                    if ($endpoint -ne [IntPtr]::Zero) {
+                        $sent = [Testing.VRMoggerSmokeWindow]::SendMessageTimeout($endpoint,0x8053,[IntPtr]1,[IntPtr]::Zero,2,700,[ref]$probe)
+                        Write-Host "Direct shutdown probe: sent=$sent response=$probe stopped=$($old.WaitForExit(3000))"
+                    }
+                }
                 throw "Graceful upgrade failed: setup exit $($upgrade.ExitCode), previous process exited $stopped."
             }
         }

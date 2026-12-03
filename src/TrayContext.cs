@@ -147,6 +147,7 @@ namespace VRMogger
             hotkey = new HotkeyWindow { Pressed = ToggleMode, OpenDashboard = ShowSettings, DisplaysChanged = RefreshConnections, SessionEnding = OnSessionEnding, PrepareUpdate = PrepareUpdate,
                 UpdateExit = delegate {
                     if (!updateClosing) return;
+                    store.Log(settings,"Installer shutdown dispatched.");
                     if (dashboard != null) dashboard.Close();
                     ExitThread();
                 } };
@@ -333,6 +334,7 @@ namespace VRMogger
         }
         private int PrepareUpdate(bool close)
         {
+            store.Log(settings,close ? "Installer requested shutdown." : "Installer queried idle state.");
             if (updateClosing) return 1;
             if (!initialized || controller.RecoveryNeedsAttention || ending) return 3;
             if (settingsOpen && (dashboard == null || !dashboard.CanCloseForUpdate)) return 3;
