@@ -18,7 +18,7 @@ $referencesPath = Join-Path $programFiles 'Reference Assemblies\Microsoft\Framew
 if (-not (Test-Path (Join-Path $referencesPath 'mscorlib.dll'))) {
     $referencesPath = Split-Path $compilerPath
 }
-$references = @('mscorlib', 'System', 'System.Core', 'System.Drawing', 'System.Windows.Forms', 'System.Runtime.Serialization', 'System.Xml') |
+$references = @('mscorlib', 'Accessibility', 'System', 'System.Core', 'System.Drawing', 'System.Windows.Forms', 'System.Runtime.Serialization', 'System.Xml') |
     ForEach-Object { "/reference:$referencesPath\$_.dll" }
 
 $sources = @(Get-ChildItem (Join-Path $projectPath 'src') -Filter '*.cs' | Sort-Object Name | ForEach-Object { $_.FullName })
