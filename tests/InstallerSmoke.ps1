@@ -86,7 +86,10 @@ public static extern System.IntPtr SendMessageTimeout(System.IntPtr hwnd, uint m
                 throw "Installed app did not acknowledge idle. Endpoint $hwnd, response $ready, window '$details'."
             }
             $upgrade = Start-Process $setupPath -ArgumentList '/S' -Wait -PassThru
-            if ($upgrade.ExitCode -ne 0 -or -not $old.WaitForExit(5000)) { throw 'Graceful in-place upgrade failed.' }
+            $stopped = $old.WaitForExit(5000)
+            if ($upgrade.ExitCode -ne 0 -or -not $stopped) {
+                throw "Graceful upgrade failed: setup exit $($upgrade.ExitCode), previous process exited $stopped."
+            }
         }
         finally { if (-not $old.HasExited) { $old.Kill(); $old.WaitForExit() }; $old.Dispose() }
         if ([IO.File]::ReadAllText($config) -cne $settings) { throw 'Upgrade rewrote existing settings.' }

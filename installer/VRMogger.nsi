@@ -69,11 +69,10 @@ Function AskRunningApp
   System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "VRMogger_SingleInstance") p.r0'
   StrCmp $0 0 done
   System::Call 'kernel32::CloseHandle(p r0)'
-  FindWindow $0 "" "VRMogger.UpdateEndpoint.1"
-  StrCmp $0 0 legacy
-  ClearErrors
-  SendMessage $0 0x8053 $1 0 $0 /TIMEOUT=700
-  IfErrors legacy
+  System::Call 'user32::FindWindowW(p 0, w "VRMogger.UpdateEndpoint.1") p.r2'
+  StrCmp $2 0 legacy
+  System::Call 'user32::SendMessageTimeoutW(p r2, i 0x8053, p r1, p 0, i 2, i 700, *p .r0) p.r2'
+  StrCmp $2 0 legacy
   StrCmp $0 1 done
   StrCmp $0 2 done
   StrCmp $0 3 done
@@ -150,23 +149,28 @@ FunctionEnd
 Function GuardReplacement
   ; A silent deployment may close an idle compatible version, but never interrupt
   ; a session, lose an open draft, or display a hidden consent prompt.
+  StrCpy $3 0
   IfSilent 0 acquire
-  StrCpy $3 20
-silentWait:
   StrCpy $1 1
   Call AskRunningApp
   StrCmp $0 0 acquire
   StrCmp $0 1 0 busy
-  Sleep 250
-  IntOp $3 $3 - 1
-  IntCmp $3 0 busy busy silentWait
+  ; The app accepted the request. Its window can disappear before its mutex.
+  ; Wait for exclusive ownership without sending another shutdown request.
+  StrCpy $3 20
 acquire:
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "VRMogger_SingleInstance") p.r0 ?e'
   Pop $1
+  StrCmp $0 0 busy
+  StrCmp $1 183 waitForExit
   StrCpy $AppGuard $0
-  StrCmp $AppGuard 0 busy
-  StrCmp $1 183 busy
   Return
+waitForExit:
+  System::Call 'kernel32::CloseHandle(p r0)'
+  IntCmp $3 0 busy busy 0
+  Sleep 250
+  IntOp $3 $3 - 1
+  Goto acquire
 busy:
   SetErrorLevel 2
   Abort "VR Mogger is running. The installed executable was left in place."
