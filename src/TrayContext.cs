@@ -105,7 +105,7 @@ namespace VRMogger
         private bool vrchatRunning;
         private string lastTrigger, shownStatus;
         private AutomationStatus connection;
-        private bool offerTour, updateClosing, initialized;
+        private bool offerTour, updateClosing, initialized, disposed;
         private bool settingsOpen, closing, ending, setupNeeded;
         private string invalidConfigBackup, lastError;
         private long lastErrorAt;
@@ -460,8 +460,9 @@ namespace VRMogger
         }
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
+            if (disposing && !disposed)
             {
+                disposed = true;
                 Application.Idle -= ShowInitialSettings;
                 closing = true;
                 if (timer != null) { timer.Stop(); timer.Dispose(); }

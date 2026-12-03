@@ -62,6 +62,14 @@ public static System.IntPtr FindUpdateEndpoint() {
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern System.IntPtr SendMessageTimeout(System.IntPtr hwnd, uint message, System.IntPtr wp, System.IntPtr lp, uint flags, uint ms, out System.IntPtr result);
 '@
+        function Get-AppWindowText([Diagnostics.Process] $process) {
+            $process.Refresh()
+            if ($process.MainWindowHandle -eq [IntPtr]::Zero) { return $process.MainWindowTitle }
+            Add-Type -AssemblyName UIAutomationClient
+            $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+            $labels = $window.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
+            return ($labels | ForEach-Object { $_.Current.Name }) -join ' '
+        }
         $old = Start-Process $installedExe -ArgumentList '--minimized' -PassThru
         try {
             $ready = [IntPtr]::Zero
@@ -75,14 +83,7 @@ public static extern System.IntPtr SendMessageTimeout(System.IntPtr hwnd, uint m
             }
             if ($old.HasExited) { throw "Installed app exited with code $($old.ExitCode) before the idle handshake." }
             if ($ready.ToInt64() -ne 1) {
-                $old.Refresh()
-                $details = $old.MainWindowTitle
-                if ($old.MainWindowHandle -ne [IntPtr]::Zero) {
-                    Add-Type -AssemblyName UIAutomationClient
-                    $window = [System.Windows.Automation.AutomationElement]::FromHandle($old.MainWindowHandle)
-                    $labels = $window.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
-                    $details = ($labels | ForEach-Object { $_.Current.Name }) -join ' '
-                }
+                $details = Get-AppWindowText $old
                 throw "Installed app did not acknowledge idle. Endpoint $hwnd, response $ready, window '$details'."
             }
             $upgrade = Start-Process $setupPath -ArgumentList '/S' -Wait -PassThru
@@ -91,14 +92,7 @@ public static extern System.IntPtr SendMessageTimeout(System.IntPtr hwnd, uint m
                 $debugLog = Join-Path $dataPath 'debug.log'
                 if (Test-Path $debugLog) { Get-Content $debugLog -Tail 12 | Write-Host }
                 if (-not $stopped) {
-                    $old.Refresh()
-                    Write-Host "Previous app window: $($old.MainWindowTitle)"
-                    $probe = [IntPtr]::Zero
-                    $endpoint = [Testing.VRMoggerSmokeWindow]::FindUpdateEndpoint()
-                    if ($endpoint -ne [IntPtr]::Zero) {
-                        $sent = [Testing.VRMoggerSmokeWindow]::SendMessageTimeout($endpoint,0x8053,[IntPtr]1,[IntPtr]::Zero,2,700,[ref]$probe)
-                        Write-Host "Direct shutdown probe: sent=$sent response=$probe stopped=$($old.WaitForExit(3000))"
-                    }
+                    Write-Host "Previous app window: $(Get-AppWindowText $old)"
                 }
                 throw "Graceful upgrade failed: setup exit $($upgrade.ExitCode), previous process exited $stopped."
             }
