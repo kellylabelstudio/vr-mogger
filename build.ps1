@@ -4,21 +4,27 @@ $ErrorActionPreference = 'Stop'
 $projectPath = $PSScriptRoot
 $outputPath = Join-Path $projectPath 'bin'
 $packagePath = Join-Path $projectPath 'dist'
-$version = '1.3.0-beta.1'
+$version = '1.4.0-beta.1'
 $compilerPath = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $compilerPath)) { $compilerPath = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
 if (-not (Test-Path $compilerPath)) { throw 'The Windows .NET Framework C# compiler was not found.' }
 New-Item $outputPath, $packagePath -ItemType Directory -Force | Out-Null
 
-& $compilerPath /nologo /target:exe /optimize+ /warn:4 /warnaserror+ "/out:$outputPath\GenerateIcon.exe" /reference:System.Drawing.dll "$projectPath\tools\GenerateIcon.cs"
-if ($LASTEXITCODE -ne 0) { throw 'Icon builder compilation failed.' }
-& "$outputPath\GenerateIcon.exe" "$outputPath\App.ico"
-if ($LASTEXITCODE -ne 0) { throw 'Icon generation failed.' }
+Copy-Item "$projectPath\assets\VRMogger.ico" "$outputPath\App.ico" -Force
+
+$programFiles = ${env:ProgramFiles(x86)}
+if (-not $programFiles) { $programFiles = $env:ProgramFiles }
+$referencesPath = Join-Path $programFiles 'Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
+if (-not (Test-Path (Join-Path $referencesPath 'mscorlib.dll'))) {
+    $referencesPath = Split-Path $compilerPath
+}
+$references = @('mscorlib', 'System', 'System.Core', 'System.Drawing', 'System.Windows.Forms', 'System.Runtime.Serialization', 'System.Xml') |
+    ForEach-Object { "/reference:$referencesPath\$_.dll" }
 
 $sources = @(Get-ChildItem (Join-Path $projectPath 'src') -Filter '*.cs' | Sort-Object Name | ForEach-Object { $_.FullName })
-& $compilerPath /nologo /target:winexe /platform:anycpu /optimize+ /warn:4 /warnaserror+ "/out:$outputPath\VRMogger.exe" "/win32icon:$outputPath\App.ico" "/win32manifest:$projectPath\src\app.manifest" /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Runtime.Serialization.dll /reference:System.Xml.dll $sources
+& $compilerPath /nologo /target:winexe /platform:anycpu /optimize+ /warn:4 /warnaserror+ "/out:$outputPath\VRMogger.exe" "/resource:$projectPath\assets\VRMogger.png,VRMogger.Mark.png" "/win32icon:$outputPath\App.ico" "/win32manifest:$projectPath\src\app.manifest" /noconfig /nostdlib+ @references $sources
 if ($LASTEXITCODE -ne 0) { throw 'VR Mogger compilation failed.' }
-& $compilerPath /nologo /target:exe /platform:anycpu /optimize+ /warn:4 /warnaserror+ "/out:$outputPath\VRMogger.Tests.exe" "/reference:$outputPath\VRMogger.exe" /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll "$projectPath\tests\SessionTests.cs"
+& $compilerPath /nologo /target:exe /platform:anycpu /optimize+ /warn:4 /warnaserror+ "/out:$outputPath\VRMogger.Tests.exe" "/reference:$outputPath\VRMogger.exe" /noconfig /nostdlib+ @references "$projectPath\tests\SessionTests.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed.' }
 $env:VRMOGGER_TEST_OUTPUT = $outputPath
 & "$outputPath\VRMogger.Tests.exe" 2>&1 | Tee-Object -FilePath "$outputPath\test-results.txt"

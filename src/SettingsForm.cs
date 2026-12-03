@@ -15,15 +15,21 @@ namespace VRMogger
         private readonly IDisplayService displays;
         private readonly Func<Settings, string> save;
         private readonly Font headingFont = new Font("Segoe UI", 21, FontStyle.Bold);
-        private readonly Font brandFont = new Font("Segoe UI", 18, FontStyle.Bold);
+        private readonly Font brandFont = new Font("Segoe UI", 13, FontStyle.Bold);
         private readonly Font strongFont = new Font("Segoe UI", 10, FontStyle.Bold);
         private readonly Font smallFont = new Font("Segoe UI", 9);
         private readonly string[] navNames = { "Display", "Games", "Preferences", "Appearance" };
-        private readonly string[] titles = { "Display studio", "Game library", "Preferences", "Appearance" };
-        private readonly string[] subtitles = { "Choose the monitor and default mode for your games.",
-            "Choose which games start a display session.", "Set how your desktop returns after a session.", "Make the dashboard yours." };
+        private readonly string[] titles = { "Display profile", "Game library", "Preferences", "Appearance" };
+        private readonly string[] subtitles = { "Set your desktop mode for VR games.",
+            "Choose which games switch your display.", "Set how your desktop is restored.", "Choose your colors and game artwork." };
         private readonly Button[] nav = new Button[4];
         private readonly Panel[] pages = new Panel[4];
+        private Panel rail;
+        private TableLayoutPanel workspace, links, brand, fieldGrid, monitorCard, modeCard, footer;
+        private PictureBox mark;
+        private Label previewScope;
+        private bool? compactLayout, pairedFields;
+        private bool arranging, wasMinimized;
         private Label title, subtitle, monitorStatus, status, overrideHint;
         private Button theme, saveButton, remove;
         private ComboBox monitorBox, gameBox, desktopBox, overrideBox;
@@ -63,14 +69,20 @@ namespace VRMogger
             draft = settings.Copy(); displays = service; save = onSave;
             Text = "VR Mogger"; Icon = icon; Font = new Font("Segoe UI", 10);
             AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
-            StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(870, 632);
-            MinimumSize = new Size(640, 430);
+            StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(1010, 662);
+            MinimumSize = new Size(454, 410);
             BuildUi();
             RefreshMonitors();
             SyncGamePicker();
             if (initialTrigger != null && triggers.Items.Contains(initialTrigger)) triggers.SelectedItem = initialTrigger;
+            ArrangeWindow();
+            foreach (Panel page in pages) TrackFocus(page,page);
             ShowSection(0);
-            Resize += delegate { if (shown) RefreshArtwork(); };
+            Resize += delegate {
+                ArrangeWindow();
+                bool minimized = WindowState == FormWindowState.Minimized;
+                if (minimized != wasMinimized) { wasMinimized = minimized; if (shown) RefreshArtwork(); }
+            };
         }
 
         private static TableLayoutPanel Stack()
@@ -99,43 +111,47 @@ namespace VRMogger
         { return new Label { Text = text, AutoSize = true, Font = strong ? strongFont : smallFont, Tag = strong ? "text" : "muted", Margin = Padding.Empty }; }
         private Button ActionButton(string text, EventHandler click)
         {
-            Button button = new Button { Text = text, AutoSize = true, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
+            Button button = new StudioButton { Text = text, AutoSize = true, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
                 Padding = new Padding(8, 3, 8, 3), Margin = Padding.Empty, UseVisualStyleBackColor = false };
             if (click != null) button.Click += click;
             return button;
         }
         private static ComboBox Choice(string name)
-        { return new ComboBox { Name = name, AccessibleName = name, DropDownStyle = ComboBoxStyle.DropDownList,
+        { return new StudioChoice { Name = name, AccessibleName = name, DropDownStyle = ComboBoxStyle.DropDownList,
             FlatStyle = FlatStyle.Flat, IntegralHeight = false, DropDownHeight = 250, Dock = DockStyle.Top, Margin = Padding.Empty }; }
         private static CheckBox Check(string text, bool value)
         { return new CheckBox { Text = text, Checked = value, AutoSize = true, MinimumSize = new Size(0, 25), UseVisualStyleBackColor = false }; }
 
         private void BuildUi()
         {
-            TableLayoutPanel shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
-            shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 162)); shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); Controls.Add(shell);
-            Panel rail = new Panel { Tag = "rail", Dock = DockStyle.Fill, Padding = new Padding(12, 20, 12, 15), Margin = Padding.Empty };
-            shell.Controls.Add(rail, 0, 0);
-            TableLayoutPanel links = Stack();
-            Label brand = new Label { Text = "VR\nMOGGER", AutoSize = true, Font = brandFont, Padding = new Padding(8, 0, 0, 0), Tag = "brand" };
-            Push(links, brand, 32);
+            TableLayoutPanel shell = Stack(); shell.Dock = DockStyle.Fill; shell.AutoSize = false;
+            shell.RowCount = 2; shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            shell.RowStyles.Add(new RowStyle(SizeType.AutoSize)); Controls.Add(shell);
+            Panel body = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+            shell.Controls.Add(body,0,0);
+            workspace = Stack(); workspace.AutoSize = false; workspace.Dock = DockStyle.Fill;
+            workspace.RowCount = 2; workspace.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            workspace.RowStyles.Add(new RowStyle(SizeType.Percent,100)); body.Controls.Add(workspace);
+            rail = new Panel { Name = "Navigation", Tag = "rail", Dock = DockStyle.Left, Margin = Padding.Empty };
+            body.Controls.Add(rail);
+            brand = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, RowCount = 1,
+                Dock = DockStyle.Top, Padding = new Padding(4,0,0,24), Margin = Padding.Empty };
+            brand.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); brand.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            using (Stream resource = typeof(SettingsForm).Assembly.GetManifestResourceStream("VRMogger.Mark.png"))
+            using (Image source = Image.FromStream(resource))
+                mark = new PictureBox { Image = new Bitmap(source), SizeMode = PictureBoxSizeMode.Zoom,
+                    Size = new Size(38,38), Margin = new Padding(0,0,7,0), AccessibleName = "VR Mogger logo" };
+            brand.Controls.Add(mark,0,0);
+            brand.Controls.Add(new Label { Text = "VR Mogger", Font = brandFont, AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding.Empty },1,0);
+            links = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Margin = Padding.Empty };
             for (int i = 0; i < nav.Length; i++)
             {
                 int index = i;
-                Button button = ActionButton(navNames[i], delegate { EndTour(); ShowSection(index); });
-                button.Name = "Page" + navNames[i]; button.TextAlign = ContentAlignment.MiddleLeft;
-                button.Padding = new Padding(10, 7, 4, 7); button.Font = strongFont;
-                nav[i] = button; Push(links, button, 5);
+                StudioButton button = (StudioButton)ActionButton(navNames[i], delegate { EndTour(); ShowSection(index); });
+                button.Glyph = i; button.Name = "Page" + navNames[i]; button.Font = strongFont;
+                button.Dock = DockStyle.Fill; button.AutoSize = false; nav[i] = button;
             }
-            rail.Controls.Add(links);
-            Label credit = LabelFor("Kelly Label Studio\n× MK2XX2", false);
-            credit.Dock = DockStyle.Bottom; credit.Padding = new Padding(8, 0, 0, 0); rail.Controls.Add(credit);
-
-            TableLayoutPanel workspace = Stack(); workspace.AutoSize = false; workspace.Dock = DockStyle.Fill;
-            workspace.Padding = new Padding(21, 15, 21, 12); workspace.RowCount = 3;
-            workspace.RowStyles.Add(new RowStyle(SizeType.AutoSize)); workspace.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            workspace.RowStyles.Add(new RowStyle(SizeType.AutoSize)); shell.Controls.Add(workspace, 1, 0);
+            rail.Controls.Add(links); rail.Controls.Add(brand);
             TableLayoutPanel headings = Stack();
             title = new Label { AutoSize = true, Font = headingFont };
             subtitle = LabelFor("", false); Push(headings, title, 1); Push(headings, subtitle, 0);
@@ -156,20 +172,98 @@ namespace VRMogger
                 Panel page = new Panel { AutoScroll = true, Dock = DockStyle.Fill, Visible = false };
                 page.Controls.Add(contents[i]); pages[i] = page; viewport.Controls.Add(page);
             }
-            status = LabelFor("Ready", false); status.AutoSize = false; status.Height = 36;
+            status = LabelFor("Ready", false); status.AutoSize = false; status.Height = 18;
             status.AutoEllipsis = true; status.TextAlign = ContentAlignment.MiddleLeft; status.AccessibleName = "Automation status";
             FlowLayoutPanel actions = new FlowLayoutPanel { WrapContents = false, AutoSize = true, Margin = Padding.Empty };
             Button cancel = ActionButton("Cancel", null); cancel.DialogResult = DialogResult.Cancel;
             saveButton = ActionButton("Save changes", delegate { SaveAndClose(); }); saveButton.Tag = "primary"; saveButton.Name = "Save";
             saveButton.Margin = new Padding(8, 0, 0, 0); actions.Controls.Add(cancel); actions.Controls.Add(saveButton);
-            TableLayoutPanel footer = Line(status, actions); footer.Margin = new Padding(0, 12, 0, 0);
-            workspace.Controls.Add(footer, 0, 2); AcceptButton = saveButton; CancelButton = cancel;
+            TableLayoutPanel signature = Stack(); Push(signature,status,3);
+            Label credit = LabelFor("KELLY LABEL STUDIO x MK2XX2", false); credit.Name = "StudioCredit";
+            credit.AutoSize = false; credit.Height = smallFont.Height + 3;
+            credit.AutoEllipsis = true; credit.UseMnemonic = false; Push(signature,credit,0);
+            footer = Line(signature, actions); footer.Tag = "rail";
+            shell.Controls.Add(footer, 0, 1); AcceptButton = saveButton; CancelButton = cancel;
+        }
+
+        // Nested layout panels can leave a newly focused field below a short viewport.
+        private static void TrackFocus(Panel page, Control group)
+        {
+            foreach (Control child in group.Controls)
+            {
+                Control field = child;
+                if (field.TabStop) field.GotFocus += delegate {
+                    if (!page.Visible || !page.VerticalScroll.Visible) return;
+                    Rectangle bounds = page.RectangleToClient(field.RectangleToScreen(field.ClientRectangle));
+                    int delta = bounds.Top < 0 ? bounds.Top : Math.Max(0,bounds.Bottom - page.ClientSize.Height);
+                    if (delta != 0) page.AutoScrollPosition = new Point(0,Math.Max(0,-page.AutoScrollPosition.Y + delta));
+                };
+                TrackFocus(page,field);
+            }
+        }
+
+        private int Pixels(int value) { return (int)Math.Round(value * CurrentAutoScaleDimensions.Width / 96f); }
+
+        private void ArrangeWindow()
+        {
+            if (arranging || fieldGrid == null || ClientSize.Width <= 0 || WindowState == FormWindowState.Minimized) return;
+            arranging = true;
+            try
+            {
+                bool compact = ClientSize.Width < Pixels(790);
+                if (compactLayout != compact)
+                {
+                    compactLayout = compact;
+                    rail.SuspendLayout(); links.SuspendLayout(); workspace.SuspendLayout();
+                    rail.Dock = compact ? DockStyle.Top : DockStyle.Left;
+                    if (compact) rail.Height = Pixels(53); else rail.Width = Pixels(195);
+                    rail.Padding = compact ? new Padding(Pixels(12),Pixels(7),Pixels(12),Pixels(7)) : new Padding(Pixels(14),Pixels(23),Pixels(14),0);
+                    brand.Visible = !compact;
+                    links.Controls.Clear(); links.ColumnStyles.Clear(); links.RowStyles.Clear();
+                    links.ColumnCount = compact ? nav.Length : 1; links.RowCount = compact ? 1 : nav.Length;
+                    for (int col = 0; col < links.ColumnCount; col++) links.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/links.ColumnCount));
+                    for (int row = 0; row < links.RowCount; row++) links.RowStyles.Add(new RowStyle(SizeType.Absolute,Pixels(compact ? 38 : 48)));
+                    for (int i = 0; i < nav.Length; i++)
+                    {
+                        ((StudioButton)nav[i]).ShowGlyph = !compact;
+                        nav[i].Margin = compact ? new Padding(Pixels(2),0,Pixels(2),0) : new Padding(0,0,0,Pixels(5));
+                        links.Controls.Add(nav[i], compact ? i : 0, compact ? 0 : i);
+                    }
+                    int pad = Pixels(compact ? 16 : 28);
+                    workspace.Padding = new Padding(pad,Pixels(compact ? 14 : 22),pad,Pixels(12));
+                    footer.Padding = new Padding(Pixels(compact ? 12 : 22),Pixels(8),Pixels(compact ? 12 : 22),Pixels(8));
+                    links.ResumeLayout(true); rail.ResumeLayout(true); workspace.ResumeLayout(true);
+                }
+                bool paired = ClientSize.Width - (compact ? 0 : rail.Width) >= Pixels(735);
+                if (pairedFields != paired)
+                {
+                    pairedFields = paired;
+                    fieldGrid.SuspendLayout(); fieldGrid.Controls.Clear(); fieldGrid.ColumnStyles.Clear(); fieldGrid.RowStyles.Clear();
+                    fieldGrid.ColumnCount = paired ? 2 : 1; fieldGrid.RowCount = paired ? 1 : 2;
+                    fieldGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,paired ? 56 : 100));
+                    if (paired) fieldGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,44));
+                    for (int i = 0; i < fieldGrid.RowCount; i++) fieldGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                    monitorCard.Margin = paired ? new Padding(0,0,Pixels(6),0) : new Padding(0,0,0,Pixels(8));
+                    modeCard.Margin = paired ? new Padding(Pixels(6),0,0,0) : Padding.Empty;
+                    fieldGrid.Controls.Add(monitorCard,0,0); fieldGrid.Controls.Add(modeCard,paired ? 1 : 0,paired ? 0 : 1);
+                    fieldGrid.ResumeLayout(true);
+                }
+                int heroHeight = Pixels(ClientSize.Height < Pixels(560) ? 195 : compact ? 212 : 246);
+                if (preview.Height != heroHeight) preview.Height = heroHeight;
+            }
+            finally { arranging = false; }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (draft != null) WindowCaption.Apply(this,draft.LightTheme,Tone(0x141517,0xf3f4f5),Tone(0xf4f5f6,0x24272b));
         }
 
         private TableLayoutPanel Card()
         {
             TableLayoutPanel panel = Stack();
-            panel.Tag = "card"; panel.Padding = new Padding(15, 11, 15, 11);
+            panel.Tag = "card"; panel.Padding = new Padding(16, 14, 16, 14);
             panel.Paint += delegate(object sender, PaintEventArgs e) { RoundCorners(panel, e.Graphics); };
             return panel;
         }
@@ -198,16 +292,18 @@ namespace VRMogger
             previewGame.SelectedIndexChanged += delegate {
                 if (!syncing && previewGame.SelectedItem != null) triggers.SelectedItem = previewGame.SelectedItem;
             };
-            Push(page, Line(LabelFor("Preview game", true), previewGame), 5);
-            preview = new ModePreview(); preview.AccentMatched += SetAccent; Push(page, preview, 12);
-            TableLayoutPanel display = Card();
+            Push(page, Line(LabelFor("Game preview", true), previewGame), 8);
+            preview = new ModePreview(mark.Image); preview.AccentMatched += SetAccent; Push(page, preview, 16);
+            TableLayoutPanel display = monitorCard = Card();
             monitorBox = Choice("Target monitor");
             Button refresh = ActionButton("Refresh", delegate { RefreshMonitors(); });
             Push(display, LabelFor("Target monitor", true), 5);
             Push(display, Line(monitorBox, refresh), 5);
-            monitorStatus = LabelFor("", false); Push(display, monitorStatus, 0); Push(page, display, 10);
-            TableLayoutPanel mode = Card(); Push(mode, LabelFor("Default Mog Mode", true), 6);
-            gameBox = Choice("Default Mog Mode"); Push(mode, gameBox, 0); Push(page, mode, 0);
+            monitorStatus = LabelFor("", false); Push(display, monitorStatus, 0);
+            TableLayoutPanel mode = modeCard = Card(); Push(mode, LabelFor("Default game mode", true), 8);
+            gameBox = Choice("Default Mog Mode"); Push(mode, gameBox, 6);
+            previewScope = LabelFor("", false); Push(mode,previewScope,0);
+            fieldGrid = Stack(); display.Dock = mode.Dock = DockStyle.Fill; Push(page,fieldGrid,0);
             monitorBox.SelectedIndexChanged += delegate { if (!loadingMonitors) LoadModes(); };
             gameBox.SelectedIndexChanged += delegate { UpdatePreview(); UpdateOverrideHint(); };
             return page;
@@ -216,15 +312,16 @@ namespace VRMogger
         private TableLayoutPanel GamesPage()
         {
             TableLayoutPanel page = Stack(), library = Card();
-            Push(library, LabelFor("Trigger programs", true), 6);
-            triggers = new ListBox { Name = "TriggerList", AccessibleName = "Trigger programs", Height = 82,
+            Push(library, LabelFor("Games to watch", true), 6);
+            triggers = new ListBox { Name = "TriggerList", AccessibleName = "Games to watch", DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = Font.Height + 10, Height = 92,
                 BorderStyle = BorderStyle.FixedSingle, IntegralHeight = false, HorizontalScrollbar = true };
+            triggers.DrawItem += DrawGame;
             foreach (string name in draft.Triggers) triggers.Items.Add(name);
             Push(library, triggers, 6);
-            Push(library, LabelFor("Executable name", false), 4);
+            Push(library, LabelFor("Add an executable", false), 4);
             processInput = new TextBox { Name = "ProcessName", AccessibleName = "Executable name", BorderStyle = BorderStyle.FixedSingle };
             processInput.KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; AddTrigger(processInput.Text); } };
-            Button add = ActionButton("Add name", delegate { AddTrigger(processInput.Text); });
+            Button add = ActionButton("Add by name", delegate { AddTrigger(processInput.Text); });
             Button browse = ActionButton("Browse…", delegate {
                 using (OpenFileDialog dialog = new OpenFileDialog { Filter = "Programs (*.exe)|*.exe", CheckFileExists = true })
                     if (dialog.ShowDialog(this) == DialogResult.OK) AddTrigger(dialog.FileName);
@@ -257,6 +354,24 @@ namespace VRMogger
             if (triggers.Items.Count > 0) triggers.SelectedIndex = 0;
             return page;
         }
+        private void DrawGame(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= triggers.Items.Count) return;
+            bool selected = (e.State & DrawItemState.Selected) != 0;
+            Color bg = selected ? Accent.Mix(triggers.BackColor,AccentColor,.19) : triggers.BackColor;
+            Color fg = selected ? Accent.Legible(AccentColor,bg) : triggers.ForeColor;
+            using (Brush brush = new SolidBrush(bg)) e.Graphics.FillRectangle(brush,e.Bounds);
+            string file = (string)triggers.Items[e.Index];
+            string name = SteamGame.ForTrigger(file,draft).Title;
+            Rectangle r = e.Bounds; r.Inflate(-Pixels(8),0);
+            TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
+            int detailWidth = Math.Min(r.Width/2,TextRenderer.MeasureText(file,smallFont).Width);
+            Rectangle detail = new Rectangle(r.Right-detailWidth,r.Top,detailWidth,r.Height);
+            r.Width -= detailWidth + Pixels(6);
+            TextRenderer.DrawText(e.Graphics,name,Font,r,fg,flags);
+            TextRenderer.DrawText(e.Graphics,file,smallFont,detail,triggers.ForeColor,flags | TextFormatFlags.Right);
+            if ((e.State & DrawItemState.Focus) != 0) e.DrawFocusRectangle();
+        }
         private static FlowLayoutPanel Flow()
         { return new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = Padding.Empty }; }
 
@@ -274,7 +389,7 @@ namespace VRMogger
             Push(startup, LabelFor("Startup and diagnostics", true), 5);
             autostart = Check("Start with Windows", draft.Autostart); Push(startup, autostart, 2);
             startMinimized = Check("Open in the system tray", draft.StartMinimized); Push(startup, startMinimized, 2);
-            logging = Check("Write a debug log", draft.DebugLogging); Push(startup, logging, 0); Push(page, startup, 10);
+            logging = Check("Write a debug log", draft.DebugLogging); logging.Name = "DebugLogging"; Push(startup, logging, 0); Push(page, startup, 10);
             Push(page, LabelFor("Ctrl + Alt + F9   ·   Switch to Mog Mode or restore your desktop.", false), 0);
             return page;
         }
@@ -289,8 +404,8 @@ namespace VRMogger
             colorPicker.Name = "ChooseAccent"; colorPicker.AccessibleName = "Choose any accent color";
             Push(palette, Line(LabelFor("Accent color", true), colorPicker), 10);
             FlowLayoutPanel colors = Flow();
-            string[] names = { "Lime", "Ice", "Orchid", "Coral" };
-            int[] values = { 0xd5f99c, 0x7dcbff, 0xc59aff, 0xff9584 };
+            string[] names = { "Mint", "Ice", "Orchid", "Coral" };
+            int[] values = { 0x91efca, 0x7dcbff, 0xc59aff, 0xff9584 };
             for (int i = 0; i < names.Length; i++)
             {
                 Color color = Color.FromArgb(unchecked((int)0xff000000) | values[i]);
@@ -332,6 +447,7 @@ namespace VRMogger
                     Value = SteamGame.ForTrigger(name, draft).Id, AccessibleName = "Steam App ID" };
                 Button apply = ActionButton("Apply", null); apply.Location = new Point(227, 40); apply.DialogResult = DialogResult.OK;
                 link.Controls.Add(label); link.Controls.Add(id); link.Controls.Add(apply); link.AcceptButton = apply; PaintControls(link, BackColor);
+                link.HandleCreated += delegate { WindowCaption.Apply(link,draft.LightTheme,Tone(0x141517,0xf3f4f5),ForeColor); };
                 if (link.ShowDialog(this) != DialogResult.OK) return;
                 draft.SteamIds.Remove(name); draft.GameTitles.Remove(name);
                 if (id.Value > 0) draft.SteamIds[name] = (int)id.Value;
@@ -369,11 +485,12 @@ namespace VRMogger
             theme.Text = draft.LightTheme ? "Dark theme" : "Light theme";
             colorPicker.Text = "#" + draft.AccentRgb.ToString("X6") + "   Choose…";
             preview.SetAccent(AccentColor);
-            PaintControls(this, Tone(0x111820, 0xeff2f1));
+            PaintControls(this, Tone(0x1c1e21, 0xf8f9fa));
+            WindowCaption.Apply(this,draft.LightTheme,Tone(0x141517,0xf3f4f5),ForeColor);
             for (int i = 0; i < nav.Length; i++)
             {
-                nav[i].BackColor = i == section ? Accent.Mix(Tone(0x171f28, 0xe0e7e4), AccentColor, .24) : Tone(0x171f28, 0xe0e7e4);
-                nav[i].ForeColor = i == section ? Accent.Legible(AccentColor, nav[i].BackColor) : Tone(0xc4cfd4, 0x304343);
+                nav[i].BackColor = i == section ? Accent.Mix(Tone(0x141517, 0xf0f1f2), AccentColor, .16) : Tone(0x141517, 0xf0f1f2);
+                nav[i].ForeColor = i == section ? Accent.Legible(AccentColor, nav[i].BackColor) : Tone(0xb4b6bb, 0x555a60);
                 nav[i].FlatAppearance.BorderSize = 0;
             }
         }
@@ -381,21 +498,23 @@ namespace VRMogger
         {
             if (ctl is ModePreview) return;
             string role = ctl.Tag as string;
-            if (role == "rail") surface = Tone(0x171f28, 0xe0e7e4);
-            if (role == "card") surface = Tone(0x1c2630, 0xffffff);
+            if (role == "rail") surface = Tone(0x141517, 0xf0f1f2);
+            if (role == "card") surface = Tone(0x27292d, 0xffffff);
             ctl.BackColor = surface;
-            ctl.ForeColor = role == "muted" ? Tone(0xb1c1c8, 0x4a5e60) : Tone(0xf3f6f6, 0x1c2c30);
-            if (role == "brand") ctl.ForeColor = Accent.Legible(AccentColor, surface);
+            ctl.ForeColor = role == "muted" ? Tone(0xb2b5bc, 0x54585e) : Tone(0xf3f4f5, 0x202327);
+
             Button btn = ctl as Button;
             if (btn != null)
             {
-                btn.BackColor = role == "primary" || btn == colorPicker ? AccentColor : Tone(0x283640, 0xe7eeea);
+                btn.BackColor = role == "primary" || btn == colorPicker ? AccentColor : Tone(0x303237, 0xededef);
                 btn.ForeColor = role == "primary" || btn == colorPicker ? Accent.Ink(AccentColor) : ctl.ForeColor;
                 if (btn.Tag is Color) { btn.BackColor = (Color)btn.Tag; btn.ForeColor = Accent.Ink(btn.BackColor); }
-                btn.FlatAppearance.BorderColor = Tone(0x485862, 0xb8c8c1);
+                btn.FlatAppearance.BorderColor = Tone(0x46494e, 0xccced1);
                 btn.FlatAppearance.BorderSize = role == "primary" ? 0 : 1;
             }
-            if (ctl is ListBox || ctl is ComboBox || ctl is TextBox || ctl is NumericUpDown) ctl.BackColor = Tone(0x26343f, 0xf2f5f3);
+            StudioChoice choice = ctl as StudioChoice;
+            if (choice != null) choice.SelectionColor = AccentColor;
+            if (ctl is ListBox || ctl is ComboBox || ctl is TextBox || ctl is NumericUpDown) ctl.BackColor = Tone(0x35373b, 0xf4f5f6);
             foreach (Control child in ctl.Controls) PaintControls(child, ctl.BackColor);
         }
 
@@ -406,7 +525,7 @@ namespace VRMogger
             Rectangle work = Screen.FromControl(this).WorkingArea;
             MinimumSize = new Size(Math.Min(MinimumSize.Width, work.Width), Math.Min(MinimumSize.Height, work.Height));
             Size = new Size(Math.Min(Width, work.Width), Math.Min(Height, work.Height));
-            CenterToScreen(); base.OnShown(e); shown = true;
+            ArrangeWindow(); CenterToScreen(); base.OnShown(e); shown = true;
             if (firstTour) ShowTour(1); else RefreshArtwork();
         }
 
@@ -492,7 +611,9 @@ namespace VRMogger
             if (gameBox == null || preview == null) return;
             string selected = triggers == null ? null : triggers.SelectedItem as string;
             DisplayMode mode;
-            if (selected == null || !draft.GameOverrides.TryGetValue(selected, out mode)) mode = gameBox.SelectedItem as DisplayMode;
+            bool useOverride = selected != null && draft.GameOverrides.ContainsKey(selected);
+            mode = useOverride ? draft.GameOverrides[selected] : gameBox.SelectedItem as DisplayMode;
+            previewScope.Text = useOverride ? "Preview uses this game’s override." : "Used by games without an override.";
             preview.SetModes(current, mode);
         }
 
@@ -628,7 +749,7 @@ namespace VRMogger
         {
             if (disposing) { shown = false; if (artRequest != null) artRequest.Cancel(); }
             base.Dispose(disposing);
-            if (disposing) { headingFont.Dispose(); brandFont.Dispose(); strongFont.Dispose(); smallFont.Dispose(); }
+            if (disposing) { if (mark != null && mark.Image != null) mark.Image.Dispose(); headingFont.Dispose(); brandFont.Dispose(); strongFont.Dispose(); smallFont.Dispose(); }
         }
     }
 }

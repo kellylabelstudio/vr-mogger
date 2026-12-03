@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0-beta.1
+
+- Fix loading existing settings, game-specific modes and pending display recovery on Windows .NET Framework 4.8. Existing files use the same format.
+- Theme the native Windows caption and retain standard window controls, snapping and resizing. Add the VR Mogger visor icon to the app, tray and setup.
+- Reflow navigation into tabs on narrow windows, stack display controls when needed, and keep the save controls and single-line studio credit in the footer.
+- Use a graphite and mint default, readable custom accents, and a static branded fallback when game artwork is unavailable.
+
 ## 1.3.0-beta.1
 
 - Add Steam hero artwork and small logos to the selected game's display preview. Prefer local assets, downsize downloaded art, and cap retained cache data at 8 MiB.

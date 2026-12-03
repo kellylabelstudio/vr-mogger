@@ -57,7 +57,7 @@ namespace VRMogger
             settings.StartMinimized = ReadBool(v, "StartMinimized", true);
             settings.DebugLogging = ReadBool(v, "DebugLog", false);
             if (v.ContainsKey("Triggers"))
-                foreach (string raw in v["Triggers"].Split('|'))
+                foreach (string raw in v["Triggers"].Split(new[] { '|' }, StringSplitOptions.None))
                 {
                     if (string.IsNullOrWhiteSpace(raw)) continue;
                     string name = Settings.NormalizeProcess(raw);

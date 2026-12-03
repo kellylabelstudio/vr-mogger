@@ -221,7 +221,9 @@ internal static class SessionTests
                 }
             });
         else Console.WriteLine("SKIP Windows process-handle probe (requires Windows)");
+        Test("1.3 settings and unfinished session load without rewriting either file", ExistingFiles);
         Test("Settings window layout and screenshot", UiScreenshot);
+        Test("Dashboard reflows across sizes and keeps the credit and actions visible", ResponsiveDashboard);
         Test("Dashboard preview, quick-add, override, theme and save", DashboardEdits);
         Test("Dashboard cancel leaves saved settings untouched", DashboardCancel);
         Test("Disconnected display disables Save and Compare", delegate {
@@ -388,7 +390,7 @@ internal static class SessionTests
             if (!string.IsNullOrEmpty(sample)) WaitFor(delegate { return banner.HasLogo && banner.HasHero; });
             if (!string.IsNullOrEmpty(sample))
             {
-                ButtonNamed(form,"MatchAccent").PerformClick();
+                ArtworkOption(form,"MatchAccent");
                 Assert(ButtonNamed(form,"Save").BackColor != Color.FromArgb(197,154,255),"Match did not apply a banner color");
                 ButtonNamed(form,"PageAppearance").PerformClick(); ButtonNamed(form,"AccentOrchid").PerformClick();
                 ButtonNamed(form,"PageDisplay").PerformClick(); WaitFor(delegate { return banner.HasHero && banner.HasLogo; });
@@ -399,6 +401,97 @@ internal static class SessionTests
             form.Close();
         }
     }
+    private static void ExistingFiles()
+    {
+        string folder = TempFolder();
+        try
+        {
+            SettingsStore store = new SettingsStore(folder);
+            FileRecoveryStore recovery = new FileRecoveryStore(Path.Combine(folder,"recovery.ini"));
+            string config = "Version=4\nDisplayId64=bGFwdG9w\nTriggers=VRChat.exe|Beat Saber.exe|\n" +
+                "Accent=137DB2\nGameMode.5652434841542E455845=1280,720,60\n";
+            string record = "Version=1\nDisplayId64=bGFwdG9w\nOriginal=1920,1080,165\nRestore=1920,1080,165\n";
+            File.WriteAllText(store.ConfigPath,config); File.WriteAllText(recovery.PathName,record);
+            Settings loaded = store.Load(); RecoveryRecord pending = recovery.Load();
+            Equal(2,loaded.Triggers.Count); Equal(0x137db2,loaded.AccentRgb);
+            Equal(new DisplayMode(1280,720,60),loaded.GameOverrides["VRChat.exe"]);
+            Equal(new DisplayMode(1920,1080,165),pending.RestoreMode);
+            Equal(config,File.ReadAllText(store.ConfigPath)); Equal(record,File.ReadAllText(recovery.PathName));
+        }
+        finally { Directory.Delete(folder,true); }
+    }
+
+    private static void ResponsiveDashboard()
+    {
+        Fixture f = new Fixture(); f.Settings.Triggers.Add("VRChat.exe"); f.Settings.DownloadArt = false;
+        string sample = Environment.GetEnvironmentVariable("VRMOGGER_PREVIEW_STEAM");
+        string output = Environment.GetEnvironmentVariable("VRMOGGER_TEST_OUTPUT") ?? Path.GetDirectoryName(Application.ExecutablePath);
+        using (SettingsForm form = new SettingsForm(f.Settings,f.Displays,delegate { return null; },SystemIcons.Application,false,null,sample))
+        {
+            form.Show(); Application.DoEvents();
+            if (!string.IsNullOrEmpty(sample)) WaitFor(delegate { return ((ModePreview)form.Controls.Find("ModePreview",true)[0]).HasHero; });
+            float dpi; using (Graphics g = form.CreateGraphics()) dpi = g.DpiX / 96f;
+            foreach (Size size in new[] { new Size(1100,710), new Size(805,595), new Size(545,640), new Size(454,410), new Size(1010,662) })
+            {
+                form.ClientSize = new Size((int)(size.Width*dpi),(int)(size.Height*dpi)); Application.DoEvents();
+                bool compact = size.Width < 790;
+                Control rail = form.Controls.Find("Navigation",true)[0];
+                Equal(compact ? DockStyle.Top : DockStyle.Left,rail.Dock);
+                Button display = ButtonNamed(form,"PageDisplay"), appearance = ButtonNamed(form,"PageAppearance");
+                Equal(compact,display.Top == appearance.Top);
+                foreach (string page in new[] { "Display","Games","Preferences","Appearance" })
+                {
+                    Button tab = ButtonNamed(form,"Page"+page);
+                    Assert(TextRenderer.MeasureText(tab.Text,tab.Font).Width <= tab.Width, "Truncated navigation: " + page);
+                    tab.PerformClick(); Application.DoEvents();
+                    Control credit = form.Controls.Find("StudioCredit",true)[0], save = ButtonNamed(form,"Save");
+                    Rectangle brand = form.RectangleToClient(credit.RectangleToScreen(credit.ClientRectangle));
+                    Rectangle action = form.RectangleToClient(save.RectangleToScreen(save.ClientRectangle));
+                    Equal("KELLY LABEL STUDIO x MK2XX2",credit.Text);
+                    Assert(credit.Width >= TextRenderer.MeasureText(credit.Text,credit.Font).Width, "Studio credit wrapped or truncated at "+size);
+                    Assert(form.ClientRectangle.Contains(brand) && form.ClientRectangle.Contains(action) && brand.Right <= action.Left, "Footer clipped at "+size);
+                    if (size.Width == 454)
+                    {
+                        Control target;
+                        switch (page)
+                        {
+                            case "Display": target = form.Controls.Find("Default Mog Mode",true)[0]; break;
+                            case "Games": target = form.Controls.Find("Game override",true)[0]; break;
+                            case "Preferences": target = form.Controls.Find("DebugLogging",true)[0]; break;
+                            default: target = ButtonNamed(form,"StartTour"); break;
+                        }
+                        Control ancestor = target.Parent;
+                        while (ancestor != null && !(ancestor is Panel && ((Panel)ancestor).AutoScroll)) ancestor = ancestor.Parent;
+                        Panel viewport = (Panel)ancestor;
+                        Assert(viewport != null && !viewport.HorizontalScroll.Visible,"Unexpected horizontal scroll on "+page);
+                        Assert(target.Focus(),"Could not focus "+target.Name); Application.DoEvents();
+                        Assert(viewport.RectangleToScreen(viewport.ClientRectangle).Contains(target.RectangleToScreen(target.ClientRectangle)),
+                            "Unreachable "+page+" control "+target.RectangleToScreen(target.ClientRectangle)+" in "+viewport.RectangleToScreen(viewport.ClientRectangle));
+                        viewport.AutoScrollPosition = Point.Empty; Application.DoEvents();
+                    }
+                    if (page != "Display") continue;
+                    Control monitor = form.Controls.Find("Target monitor",true)[0], mode = form.Controls.Find("Default Mog Mode",true)[0];
+                    Rectangle first = monitor.Parent.Parent.RectangleToScreen(monitor.Parent.Parent.ClientRectangle);
+                    Rectangle second = mode.Parent.RectangleToScreen(mode.Parent.ClientRectangle);
+                    bool sideBySide = size.Width - (compact ? 0 : 195) >= 735;
+                    Assert(sideBySide ? second.Left >= first.Right : second.Top >= first.Bottom, "Display fields overlap at "+size);
+                }
+                display.PerformClick(); Application.DoEvents();
+                if (size.Width == 545 || size.Width == 454)
+                {
+                    if (!string.IsNullOrEmpty(sample)) WaitFor(delegate { return ((ModePreview)form.Controls.Find("ModePreview",true)[0]).HasHero; });
+                    SavePreview(form,output,size.Width == 545 ? "compact-preview.png" : "minimum-preview.png");
+                }
+                if (size.Width == 1010)
+                {
+                    ButtonNamed(form,"Theme").PerformClick(); Application.DoEvents();
+                    if (!string.IsNullOrEmpty(sample)) WaitFor(delegate { return ((ModePreview)form.Controls.Find("ModePreview",true)[0]).HasHero; });
+                    SavePreview(form,output,"light-preview.png");
+                }
+            }
+        }
+    }
+
     private static void SavePreview(Form form, string output, string file)
     {
         Control surface = form.Controls[0];
@@ -415,6 +508,12 @@ internal static class SessionTests
             bitmap.Save(Path.Combine(output, file), System.Drawing.Imaging.ImageFormat.Png);
         }
     }
+    private static void ArtworkOption(Form form, string name)
+    {
+        Button options = ButtonNamed(form,"ArtworkOptions"); options.PerformClick(); Application.DoEvents();
+        Assert(options.ContextMenuStrip.Visible && options.ContextMenuStrip.Items[name].Enabled,"Unavailable artwork action: "+name);
+        options.ContextMenuStrip.Items[name].PerformClick(); options.ContextMenuStrip.Close();
+    }
     private static Button ButtonNamed(Form form, string name) { return (Button)form.Controls.Find(name, true)[0]; }
     private static void DashboardEdits()
     {
@@ -424,7 +523,7 @@ internal static class SessionTests
             form.Show(); Application.DoEvents();
             Button compare = ButtonNamed(form, "CompareMode"); compare.PerformClick();
             Assert(compare.Text.Contains("Mog Mode"), "Desktop comparison was not shown");
-            ButtonNamed(form, "Flyby").PerformClick(); ButtonNamed(form, "Theme").PerformClick();
+            ArtworkOption(form,"Flyby"); ButtonNamed(form, "Theme").PerformClick();
             ButtonNamed(form, "PageGames").PerformClick(); ButtonNamed(form, "AddVRChat").PerformClick();
             ButtonNamed(form, "AddVRChat").PerformClick(); ButtonNamed(form, "AddBeatSaber").PerformClick();
             ComboBox choice = (ComboBox)form.Controls.Find("Game override", true)[0]; choice.SelectedItem = Desktop;

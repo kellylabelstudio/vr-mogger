@@ -1,7 +1,9 @@
-VR MOGGER 1.3.0-beta.1
+VR MOGGER 1.4.0-beta.1
 Kelly Label Studio x MK2XX2
 
 1. Exit any older VR Mogger from its tray menu first.
+   Upgrading from 1.3 with a String.Split warning? Keep config.ini and
+   recovery.ini. This version reads both files in place.
 2. Run VRMogger.exe. No administrator rights are needed.
 3. On a fresh install, the app sets up the primary monitor for VRChat and
    Beat Saber. You can play immediately. Skip the short tour at any time.

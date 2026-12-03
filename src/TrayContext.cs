@@ -75,6 +75,7 @@ namespace VRMogger
             try { settings = store.Load(); }
             catch (Exception ex)
             {
+                if (!IsFileReadError(ex)) throw;
                 settings = new Settings(); loadError = ex.Message;
                 invalidConfigBackup = store.ConfigPath + ".unreadable-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
             }
@@ -104,6 +105,13 @@ namespace VRMogger
             Poll();
         }
 
+        private static bool IsFileReadError(Exception error)
+        {
+            return error is FormatException || error is IOException || error is UnauthorizedAccessException ||
+                error is ArgumentException || error is OverflowException || error is System.Security.SecurityException ||
+                error is KeyNotFoundException;
+        }
+
         private void BuildTray()
         {
             ContextMenuStrip menu = new ContextMenuStrip();
@@ -119,9 +127,10 @@ namespace VRMogger
             recoveryItem = new ToolStripMenuItem("Resolve saved recovery...", null, delegate { RecoverOnStartup(); }); menu.Items.Add(recoveryItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("About", null, delegate {
-                MessageBox.Show("VR Mogger 1.3.0-beta.1\nKelly Label Studio x MK2XX2\n\nOpen source under the MIT license.\nSteam artwork downloads are optional.\n\nCtrl+Alt+F9: switch / restore\n\nA lower desktop mode does not guarantee higher VR FPS.", "About VR Mogger", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("VR Mogger 1.4.0-beta.1\nKelly Label Studio x MK2XX2\n\nOpen source under the MIT license.\nSteam artwork downloads are optional.\n\nCtrl+Alt+F9: switch / restore\n\nA lower desktop mode does not guarantee higher VR FPS.", "About VR Mogger", MessageBoxButtons.OK, MessageBoxIcon.Information);
             });
             menu.Items.Add("Exit", null, delegate { ExitSafely(); });
+            StudioMenu.Apply(menu,settings.LightTheme,Color.FromArgb(unchecked((int)0xff000000) | settings.AccentRgb));
             tray = new NotifyIcon { Icon = icon, Visible = true, Text = "VR Mogger", ContextMenuStrip = menu };
             tray.MouseClick += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left) ShowSettings(); };
         }
@@ -142,6 +151,7 @@ namespace VRMogger
                 }
                 catch (Exception ex)
                 {
+                    if (!IsFileReadError(ex)) throw;
                     if (MessageBox.Show("The recovery record could not be read. No display changes have been made.\n\n" + ex.Message + "\n\nDiscard the unreadable recovery record? Choose No to leave automation blocked.", "Recovery needs attention", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
                     { string error; if (!controller.DiscardRecovery(out error)) Report(error); }
                 }
@@ -213,6 +223,7 @@ namespace VRMogger
                 return error;
             }
             watcher.Dispose(); lastTrigger = null; settings = candidate;
+            StudioMenu.Apply(tray.ContextMenuStrip,settings.LightTheme,Color.FromArgb(unchecked((int)0xff000000) | settings.AccentRgb));
             if (setupNeeded)
             {
                 setupNeeded = false;

@@ -26,7 +26,7 @@ namespace VRMogger
         { return string.Join(",", new[] { Width.ToString(CultureInfo.InvariantCulture), Height.ToString(CultureInfo.InvariantCulture), Refresh.ToString(CultureInfo.InvariantCulture) }); }
         public static DisplayMode Parse(string text)
         {
-            string[] p = text.Split(',');
+            string[] p = text.Split(new[] { ',' }, StringSplitOptions.None);
             if (p.Length != 3) throw new FormatException("Invalid saved display mode.");
             return new DisplayMode(int.Parse(p[0], CultureInfo.InvariantCulture), int.Parse(p[1], CultureInfo.InvariantCulture), int.Parse(p[2], CultureInfo.InvariantCulture));
         }
@@ -49,7 +49,7 @@ namespace VRMogger
         public List<string> Triggers = new List<string>();
         public Dictionary<string, DisplayMode> GameOverrides = new Dictionary<string, DisplayMode>(StringComparer.OrdinalIgnoreCase);
         public bool LightTheme;
-        public int AccentRgb = 0xd5f99c;
+        public int AccentRgb = 0x91efca;
         public bool DownloadArt = true;
         public Dictionary<string, int> SteamIds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, string> GameTitles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
