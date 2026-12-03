@@ -71,10 +71,10 @@ namespace VRMogger
             Controls.Add(compare); Controls.Add(artOptions);
         }
 
-        internal void SetMotion(VisualProfile profile)
+        internal void SetMotion(VisualProfile profile, bool showArt)
         {
             motionProfile = profile;
-            artOptions.Visible = profile != VisualProfile.Low;
+            artOptions.Visible = showArt || InterfaceMotion.Allowed(profile);
             bool allowed = InterfaceMotion.Allowed(profile);
             if (!allowed) StopFlight();
             flightTimer.Interval = profile == VisualProfile.High ? 16 : 33;

@@ -44,9 +44,15 @@ namespace VRMogger
         public SettingsStore(string path) { DirectoryPath = path; }
         public Settings Load()
         {
+            return File.Exists(ConfigPath) ? ReadSettings(ConfigPath,false) : new Settings();
+        }
+        internal static Settings ReadSettings(string file,bool portable)
+        {
+            if (new FileInfo(file).Length > 4*1024*1024) throw new InvalidDataException("Settings exceed 4 MiB.");
             Settings settings = new Settings();
-            if (!File.Exists(ConfigPath)) return settings;
-            Dictionary<string, string> v = AtomicFile.Read(ConfigPath);
+            Dictionary<string,string> v = AtomicFile.Read(file);
+            if (portable && (!v.ContainsKey("Version") || !v.ContainsKey("Triggers") || !v.ContainsKey("MogWidth")))
+                throw new InvalidDataException("Choose a VR Mogger settings backup.");
             if (v.ContainsKey("DisplayId64")) settings.DisplayId = AtomicFile.Decode(v["DisplayId64"]);
             settings.GameMode = ReadMode(v, "Mog", settings.GameMode);
             settings.DesktopMode = ReadMode(v, "Desk", settings.DesktopMode);
@@ -55,6 +61,7 @@ namespace VRMogger
             settings.SteamVROnly = ReadBool(v, "SteamVROnly", false);
             settings.Autostart = ReadBool(v, "Autostart", false);
             settings.StartMinimized = ReadBool(v, "StartMinimized", true);
+            settings.ShareMedia = ReadBool(v,"ShareMedia",false);
             settings.DebugLogging = ReadBool(v, "DebugLog", false);
             if (v.ContainsKey("Triggers"))
                 foreach (string raw in v["Triggers"].Split(new[] { '|' }, StringSplitOptions.None))
@@ -63,6 +70,13 @@ namespace VRMogger
                     string name = Settings.NormalizeProcess(raw);
                     if (!settings.Triggers.Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase))) settings.Triggers.Add(name);
                 }
+            foreach (var pair in v)
+            {
+                if (!pair.Key.StartsWith("Favorite.",StringComparison.OrdinalIgnoreCase)) continue;
+                int cut = pair.Value.IndexOf('|');
+                if (cut < 1) throw new FormatException("Invalid favorite display mode.");
+                settings.Favorites.Add(new FavoriteMode(AtomicFile.Decode(pair.Value.Substring(0,cut)),DisplayMode.Parse(pair.Value.Substring(cut+1))));
+            }
             string hex; int rgb;
             if (v.TryGetValue("Accent", out hex) && hex.Length == 6 && int.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out rgb))
                 settings.AccentRgb = rgb;
@@ -70,6 +84,11 @@ namespace VRMogger
             string profile; VisualProfile parsed;
             if (v.TryGetValue("VisualProfile", out profile) && Enum.TryParse(profile, true, out parsed) && Enum.IsDefined(typeof(VisualProfile), parsed))
                 settings.Visuals = parsed;
+            settings.CustomArtwork = ReadBool(v, "CustomArtwork", settings.CustomArtwork);
+            settings.CustomTransitions = ReadBool(v, "CustomTransitions", settings.CustomTransitions);
+            settings.CustomFlyby = ReadBool(v, "CustomFlyby", settings.CustomFlyby);
+            settings.CustomSmooth = ReadBool(v, "CustomSmooth", settings.CustomSmooth);
+            settings.HasCustomProfile = ReadBool(v, "HasCustomProfile", settings.HasCustomProfile);
             settings.LightTheme = ReadBool(v, "LightTheme", false);
             foreach (string trigger in settings.Triggers)
             {
@@ -80,13 +99,20 @@ namespace VRMogger
                     settings.SteamIds[trigger] = id;
                     if (v.TryGetValue("Title64." + suffix, out title)) settings.GameTitles[trigger] = AtomicFile.Decode(title);
                 }
+                string display; if (v.TryGetValue("Monitor." + suffix,out display)) settings.GameDisplays[trigger] = AtomicFile.Decode(display);
+                string path;
+                if (v.TryGetValue("Banner." + suffix,out path)) settings.Banners[trigger] = AtomicFile.Decode(path);
+                if (v.TryGetValue("Logo." + suffix,out path)) settings.Logos[trigger] = AtomicFile.Decode(path);
                 string savedMode;
                 if (v.TryGetValue(OverrideKey(trigger), out savedMode))
                     settings.GameOverrides.Add(trigger, DisplayMode.Parse(savedMode));
             }
+            if (portable) { settings.Banners.Clear(); settings.Logos.Clear(); }
             return settings;
         }
         public void Save(Settings settings)
+        { WriteSettings(ConfigPath,settings); }
+        internal static void WriteSettings(string file,Settings settings)
         {
             if (settings.DelaySeconds < 0 || settings.DelaySeconds > 300) throw new ArgumentException("Restore delay must be 0 to 300 seconds.");
             StringBuilder b = new StringBuilder("Version=4\n");
@@ -97,14 +123,25 @@ namespace VRMogger
             b.AppendLine("SteamVROnly=" + settings.SteamVROnly);
             b.AppendLine("Autostart=" + settings.Autostart);
             b.AppendLine("StartMinimized=" + settings.StartMinimized);
+            b.AppendLine("ShareMedia=" + settings.ShareMedia);
             b.AppendLine("DebugLog=" + settings.DebugLogging);
             List<string> triggers = new List<string>();
             foreach (string raw in settings.Triggers)
             { string name = Settings.NormalizeProcess(raw); if (!triggers.Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase))) triggers.Add(name); }
             b.AppendLine("Triggers=" + string.Join("|", triggers.ToArray()));
+            for (int i = 0; i < settings.Favorites.Count; i++)
+            {
+                FavoriteMode pin = settings.Favorites[i];
+                b.AppendLine("Favorite." + i + "=" + AtomicFile.Encode(pin.DisplayId) + "|" + pin.Mode.Serialize());
+            }
             b.AppendLine("Accent=" + settings.AccentRgb.ToString("X6", CultureInfo.InvariantCulture));
             b.AppendLine("DownloadArt=" + settings.DownloadArt);
             b.AppendLine("VisualProfile=" + settings.Visuals);
+            b.AppendLine("CustomArtwork=" + settings.CustomArtwork);
+            b.AppendLine("CustomTransitions=" + settings.CustomTransitions);
+            b.AppendLine("CustomFlyby=" + settings.CustomFlyby);
+            b.AppendLine("CustomSmooth=" + settings.CustomSmooth);
+            b.AppendLine("HasCustomProfile=" + settings.HasCustomProfile);
             b.AppendLine("LightTheme=" + settings.LightTheme);
             foreach (string trigger in triggers)
             {
@@ -114,10 +151,14 @@ namespace VRMogger
                     b.AppendLine("SteamId." + OverrideKey(trigger) + "=" + id.ToString(CultureInfo.InvariantCulture));
                     if (settings.GameTitles.TryGetValue(trigger, out title)) b.AppendLine("Title64." + OverrideKey(trigger) + "=" + AtomicFile.Encode(title));
                 }
+                string display; if (settings.GameDisplays.TryGetValue(trigger,out display)) b.AppendLine("Monitor." + OverrideKey(trigger) + "=" + AtomicFile.Encode(display));
+                string path;
+                if (settings.Banners.TryGetValue(trigger,out path)) b.AppendLine("Banner." + OverrideKey(trigger) + "=" + AtomicFile.Encode(path));
+                if (settings.Logos.TryGetValue(trigger,out path)) b.AppendLine("Logo." + OverrideKey(trigger) + "=" + AtomicFile.Encode(path));
                 DisplayMode mode;
                 if (settings.GameOverrides.TryGetValue(trigger, out mode)) b.AppendLine(OverrideKey(trigger) + "=" + mode.Serialize());
             }
-            AtomicFile.Write(ConfigPath, b.ToString());
+            AtomicFile.Write(file, b.ToString());
         }
         private static string OverrideKey(string name)
         { return "GameMode." + BitConverter.ToString(Encoding.UTF8.GetBytes(name.ToUpperInvariant())).Replace("-", ""); }

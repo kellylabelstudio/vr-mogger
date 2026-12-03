@@ -1,0 +1,137 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace VRMogger
+{
+    // Every target has its own journal, display capture and restore deadline.
+    internal sealed class MonitorSessions : IDisposable
+    {
+        internal sealed class Slot
+        {
+            internal string Id;
+            internal SessionController Session;
+            internal Settings Profile;
+            internal readonly GameWatcher Watcher = new GameWatcher();
+        }
+        private readonly IDisplayService displays;
+        private readonly string folder;
+        private readonly List<Slot> slots = new List<Slot>();
+        private SessionController trial;
+        internal Action Changed;
+        internal Action<string> Error;
+        internal bool IsPaused { get; private set; }
+        internal IEnumerable<Slot> Slots { get { return slots.ToArray(); } }
+        internal bool HasSession { get { return slots.Any(s => s.Session.HasSession); } }
+        internal bool RecoveryNeedsAttention { get { return slots.Any(s => s.Session.RecoveryNeedsAttention); } }
+        internal string Status
+        {
+            get
+            {
+                if (RecoveryNeedsAttention) return "Recovery needs attention";
+                int count = slots.Count(s => s.Session.HasSession);
+                if (count > 1) return count + " monitor sessions";
+                Slot live = slots.FirstOrDefault(s => s.Session.HasSession);
+                if (live != null) return live.Session.Status;
+                if (IsPaused) return "Automation paused";
+                Slot held = slots.FirstOrDefault(s => s.Session.Status != "Ready");
+                return held == null ? "Ready" : held.Session.Status;
+            }
+        }
+        internal MonitorSessions(IDisplayService displayService,string directory)
+        {
+            displays = displayService; folder = directory;
+            if (!Directory.Exists(folder)) return;
+            List<string> paths = new List<string>(Directory.GetFiles(folder,"monitor-*.recovery"));
+            string legacy = Path.Combine(folder,"recovery.ini");
+            if (File.Exists(legacy)) paths.Insert(0,legacy);
+            foreach (string path in paths)
+            {
+                Slot slot = Add(null,path);
+                try { RecoveryRecord item = slot.Session.LoadRecovery(); if (item != null) slot.Id = item.DisplayId; }
+                catch (Exception) { if (!slot.Session.RecoveryNeedsAttention) throw; }
+            }
+        }
+        private Slot Add(string id,string path)
+        {
+            Slot slot = new Slot { Id = id, Session = new SessionController(displays,new FileRecoveryStore(path)) };
+            slot.Session.Changed += delegate { if (Changed != null) Changed(); };
+            slot.Session.Error += delegate(string message) { if (Error != null) Error(message); };
+            slots.Add(slot);
+            if (IsPaused) { string ignored; slot.Session.SetPaused(true,0,out ignored); }
+            return slot;
+        }
+        private Slot ForDisplay(string id)
+        {
+            Slot existing = slots.FirstOrDefault(s => string.Equals(s.Id,id,StringComparison.OrdinalIgnoreCase));
+            if (existing != null) return existing;
+            string hash;
+            using (SHA256 sha = SHA256.Create())
+                hash = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(id.ToUpperInvariant()))).Replace("-","");
+            return Add(id,Path.Combine(folder,"monitor-" + hash + ".recovery"));
+        }
+        internal void Configure(Settings settings)
+        {
+            foreach (Slot slot in slots) { slot.Profile = null; slot.Watcher.Dispose(); }
+            foreach (string game in settings.Triggers)
+            {
+                string id = settings.DisplayFor(game);
+                if (string.IsNullOrWhiteSpace(id)) continue;
+                Slot slot = ForDisplay(id);
+                if (slot.Profile == null)
+                {
+                    slot.Profile = settings.Copy(); slot.Profile.Triggers.Clear(); slot.Profile.DisplayId = id;
+                    if (!string.Equals(id,settings.DisplayId,StringComparison.OrdinalIgnoreCase)) slot.Profile.RestoreCapturedMode = true;
+                }
+                slot.Profile.Triggers.Add(game);
+            }
+        }
+        internal string Poll(bool watch,long now)
+        { return Poll(watch,now,Match); }
+        private static string Match(Slot slot) { return slot.Watcher.Match(slot.Profile,slot.Session.IsActive); }
+        internal string Poll(bool watch,long now,Func<Slot,string> match)
+        {
+            string first = null;
+            foreach (Slot slot in slots)
+            {
+                try {
+                    string running = watch && slot.Profile != null ? match(slot) : null;
+                    if (first == null) first = running;
+                    if (slot.Profile != null || slot.Session.HasSession) slot.Session.Tick(running,slot.Profile ?? Empty,now);
+                } catch (Exception ex) { if (Error != null) Error("Monitor check failed. " + ex.Message); }
+            }
+            return first;
+        }
+        private static readonly Settings Empty = new Settings();
+        internal bool GameRunning() { return slots.Any(s => s.Profile != null && s.Watcher.Match(s.Profile,false) != null); }
+        internal bool TryEnter(Settings settings,bool manual,long now,out string error)
+        { return ForDisplay(settings.DisplayId).Session.TryEnter(settings,manual,now,out error); }
+        internal bool BeginTest(string id,DisplayMode mode,Func<long> now,out string error)
+        {
+            if (HasSession || RecoveryNeedsAttention) { error = "Finish the current session first."; return false; }
+            trial = ForDisplay(id).Session;
+            if (trial.BeginTest(id,mode,now,out error)) return true;
+            trial = null; return false;
+        }
+        internal int TestSecondsLeft(long now) { return trial == null ? 0 : trial.TestSecondsLeft(now); }
+        internal bool FinishTest(bool keep,long now,out string error)
+        { error = null; SessionController c = trial; trial = null; return c == null || c.FinishTest(keep,now,out error); }
+        private delegate bool Apply(SessionController c,out string error);
+        private bool Each(Apply apply,out string error)
+        {
+            List<string> failures = new List<string>();
+            foreach (Slot slot in slots) { string issue; if (!apply(slot.Session,out issue)) failures.Add(issue); }
+            error = string.Join(Environment.NewLine,failures.ToArray()); return failures.Count == 0;
+        }
+        internal bool SetPaused(bool paused,long now,out string error)
+        { IsPaused = paused; return Each(delegate(SessionController c,out string e) { return c.SetPaused(paused,now,out e); },out error); }
+        internal bool ManualRestore(long now,out string error)
+        { return Each(delegate(SessionController c,out string e) { return c.ManualRestore(now,out e); },out error); }
+        internal bool TryRestore(long now,out string error)
+        { return Each(delegate(SessionController c,out string e) { return c.TryRestore(now,out e); },out error); }
+        public void Dispose() { foreach (Slot slot in slots) slot.Watcher.Dispose(); }
+    }
+}

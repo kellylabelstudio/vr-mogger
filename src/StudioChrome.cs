@@ -131,33 +131,7 @@ namespace VRMogger
                     else g.DrawLine(marker,(Width-length)/2+offset,Height-3*scale,(Width+length)/2+offset,Height-3*scale);
                 }
             }
-            if (Glyph == 4 || Glyph == 5)
-            {
-                GraphicsState state = g.Save();
-                g.TranslateTransform(Width/2f,Height/2f); g.ScaleTransform(scale,scale);
-                g.RotateTransform(32*(1-Transition));
-                using (Pen line = new Pen(ink,1.65f))
-                {
-                    line.StartCap = line.EndCap = LineCap.Round;
-                    if (Glyph == 4)
-                    {
-                        g.DrawEllipse(line,-4,-4,8,8);
-                        for (int i=0;i<8;i++) { g.DrawLine(line,0,-7,0,-9); g.RotateTransform(45); }
-                    }
-                    else
-                    {
-                        using (GraphicsPath crescent = new GraphicsPath())
-                        {
-                            crescent.AddBezier(-2,-8,-8,-7,-11,2,-5,7);
-                            crescent.AddBezier(-5,7,1,12,8,7,9,3);
-                            crescent.AddBezier(9,3,2,6,-4,1,-2,-8);
-                            g.DrawPath(line,crescent);
-                        }
-                    }
-                }
-                g.Restore(state);
-            }
-            else if (Glyph >= 0 && ShowGlyph)
+            if (Glyph >= 0 && ShowGlyph)
             {
                 GraphicsState saved = g.Save();
                 g.TranslateTransform(13 * scale, (Height - 18 * scale) / 2f); g.ScaleTransform(scale,scale);
@@ -194,14 +168,72 @@ namespace VRMogger
         }
     }
 
+    internal sealed class ThemePill : Button
+    {
+        internal bool Light;
+        internal float Progress = 1;
+        internal ThemePill()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer,true);
+            FlatStyle = FlatStyle.Flat; Cursor = Cursors.Hand;
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (Height < 8 || Width < Height) return;
+            Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Parent.BackColor);
+            float d = Height-2, left = Height*.52f, right = Width-left, y = Height*.5f;
+            Color surface = Light ? Color.FromArgb(244,243,238) : Color.FromArgb(24,26,32);
+            using (GraphicsPath path = new GraphicsPath())
+            using (Brush rail = new SolidBrush(surface))
+            using (Pen edge = new Pen(Accent.Mix(surface,ForeColor,.25)))
+            {
+                path.AddArc(1,1,d,d,90,180); path.AddArc(Width-d-1,1,d,d,270,180); path.CloseFigure();
+                g.FillPath(rail,path); g.DrawPath(edge,path);
+            }
+            float step = Light ? Progress : 1-Progress;
+            float cx = right + (left-right)*step;
+            float radius = d*.42f;
+            using (Brush active = new SolidBrush(Light ? Color.FromArgb(255,227,155) : Color.FromArgb(47,64,100)))
+                g.FillEllipse(active,cx-radius,y-radius,2*radius,2*radius);
+            GraphicsState state = g.Save(); g.TranslateTransform(left,y); g.ScaleTransform(d/31,d/31);
+            using (Pen sun = new Pen(Light ? Color.FromArgb(125,76,8) : Color.FromArgb(191,169,116),1.4f))
+            {
+                g.DrawEllipse(sun,-3.4f,-3.4f,6.8f,6.8f);
+                for (int i=0;i<8;i++) { g.DrawLine(sun,0,-5.2f,0,-7.4f); g.RotateTransform(45); }
+            }
+            g.Restore(state); state = g.Save(); g.TranslateTransform(right,y); g.ScaleTransform(d/31,d/31);
+            using (Pen moon = new Pen(Light ? Color.FromArgb(100,107,123) : Color.FromArgb(222,235,255),1.65f))
+            using (GraphicsPath arc = new GraphicsPath())
+            {
+                arc.AddBezier(-2,-7,-8,-6,-9,2,-4,6);
+                arc.AddBezier(-4,6,0,10,7,6,8,2); arc.AddBezier(8,2,1,5,-4,0,-2,-7);
+                g.DrawPath(moon,arc);
+            }
+            g.Restore(state);
+            if (Focused && ShowFocusCues) { Rectangle r = ClientRectangle; r.Inflate(-3,-3); ControlPaint.DrawFocusRectangle(g,r,ForeColor,surface); }
+        }
+    }
+
     internal sealed class StudioChoice : ComboBox
     {
         internal Color SelectionColor = SystemColors.Highlight;
-        internal StudioChoice() { DrawMode = DrawMode.OwnerDrawFixed; }
+        internal StudioChoice() { DrawMode = DrawMode.OwnerDrawFixed; SetMetrics(); }
+        private void SetMetrics()
+        {
+            ItemHeight = Font.Height + Math.Max(6,Font.Height/2);
+            MinimumSize = new Size(0,ItemHeight + 2 * SystemInformation.Border3DSize.Height + 4);
+        }
+        public override Size GetPreferredSize(Size proposed)
+        {
+            Size size = base.GetPreferredSize(proposed);
+            size.Height = Math.Max(size.Height,Math.Max(MinimumSize.Height,Height));
+            return size;
+        }
         protected override void OnFontChanged(EventArgs e)
         {
             base.OnFontChanged(e);
-            ItemHeight = Font.Height + Math.Max(4, Font.Height / 2);
+            SetMetrics();
         }
         protected override void WndProc(ref Message m)
         {

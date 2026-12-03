@@ -43,15 +43,52 @@ namespace VRMogger
         public override string ToString() { return DeviceName.Replace(@"\\.\", "") + " - " + Name + (IsPrimary ? " (primary)" : ""); }
     }
 
-    public enum VisualProfile { Low, Balanced, High }
+    public enum VisualProfile { Low, Balanced, High, Custom }
+
+    public sealed class FavoriteMode
+    {
+        public readonly string DisplayId;
+        public readonly DisplayMode Mode;
+        public FavoriteMode(string displayId,DisplayMode mode) { DisplayId = displayId; Mode = mode; }
+        public bool Matches(string id,DisplayMode mode)
+        { return string.Equals(id,DisplayId,StringComparison.OrdinalIgnoreCase) && Mode.Equals(mode); }
+    }
 
     public sealed class Settings
     {
         public string DisplayId = "";
         public List<string> Triggers = new List<string>();
         public Dictionary<string, DisplayMode> GameOverrides = new Dictionary<string, DisplayMode>(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string,string> GameDisplays = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        public string DisplayFor(string game)
+        { string id; return game != null && GameDisplays.TryGetValue(game,out id) && id.Length != 0 ? id : DisplayId; }
+        public Dictionary<string,string> Banners = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string,string> Logos = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        public List<FavoriteMode> Favorites = new List<FavoriteMode>();
         public bool LightTheme;
         public VisualProfile Visuals = VisualProfile.Balanced;
+        public bool CustomArtwork = true;
+        public bool CustomTransitions = true;
+        public bool CustomFlyby = true;
+        public bool CustomSmooth;
+        public bool HasCustomProfile;
+
+        public bool ShowGameArtwork { get { return Visuals == VisualProfile.Custom ? CustomArtwork : Visuals != VisualProfile.Low; } }
+        private VisualProfile CustomPace { get { return CustomSmooth ? VisualProfile.High : VisualProfile.Balanced; } }
+        public VisualProfile TransitionPace { get { return Visuals == VisualProfile.Custom ? (CustomTransitions ? CustomPace : VisualProfile.Low) : Visuals; } }
+        public VisualProfile FlybyPace { get { return Visuals == VisualProfile.Custom ? (CustomFlyby ? CustomPace : VisualProfile.Low) : Visuals; } }
+        public void ChooseVisualProfile(VisualProfile selected)
+        {
+            if (selected == VisualProfile.Custom && !HasCustomProfile)
+            {
+                CustomArtwork = ShowGameArtwork;
+                CustomTransitions = TransitionPace != VisualProfile.Low;
+                CustomFlyby = FlybyPace != VisualProfile.Low;
+                CustomSmooth = Visuals == VisualProfile.High;
+                HasCustomProfile = true;
+            }
+            Visuals = selected;
+        }
         public int AccentRgb = 0x91efca;
         public bool DownloadArt = true;
         public Dictionary<string, int> SteamIds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -63,12 +100,16 @@ namespace VRMogger
         public bool SteamVROnly;
         public bool Autostart;
         public bool StartMinimized = true;
-        public bool DebugLogging;
+        public bool DebugLogging, ShareMedia;
         public Settings Copy()
         {
             Settings copy = (Settings)MemberwiseClone();
             copy.Triggers = new List<string>(Triggers);
             copy.GameOverrides = new Dictionary<string, DisplayMode>(GameOverrides, StringComparer.OrdinalIgnoreCase);
+            copy.Banners = new Dictionary<string,string>(Banners,StringComparer.OrdinalIgnoreCase);
+            copy.Logos = new Dictionary<string,string>(Logos,StringComparer.OrdinalIgnoreCase);
+            copy.Favorites = new List<FavoriteMode>(Favorites);
+            copy.GameDisplays = new Dictionary<string,string>(GameDisplays,StringComparer.OrdinalIgnoreCase);
             copy.SteamIds = new Dictionary<string, int>(SteamIds, StringComparer.OrdinalIgnoreCase);
             copy.GameTitles = new Dictionary<string, string>(GameTitles, StringComparer.OrdinalIgnoreCase);
             return copy;

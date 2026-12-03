@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Threading;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
@@ -66,6 +68,16 @@ namespace VRMogger
         internal static SteamGame FromInstalledTitle(string root, string title, System.Threading.CancellationToken token)
         {
             if (string.IsNullOrEmpty(root) || string.IsNullOrEmpty(title)) return null;
+            foreach (string path in Libraries(root))
+            {
+                SteamGame game = FindManifest(Path.Combine(path, "steamapps"), title, false, token);
+                if (game != null) return game;
+            }
+            return null;
+        }
+
+        private static List<string> Libraries(string root)
+        {
             List<string> libraries = new List<string> { root };
             string folders = SmallText(Path.Combine(root, "steamapps", "libraryfolders.vdf"));
             foreach (Match m in Regex.Matches(folders, @"""path""\s*""([^""]+)""", RegexOptions.IgnoreCase))
@@ -73,12 +85,44 @@ namespace VRMogger
                 string library = m.Groups[1].Value.Replace(@"\\", "/");
                 if (!libraries.Contains(library) && libraries.Count < 32) libraries.Add(library);
             }
-            foreach (string path in libraries)
+            return libraries;
+        }
+
+        internal sealed class Installed
+        {
+            internal SteamGame Game;
+            internal string Directory, Executable;
+            internal bool IsVR;
+            public override string ToString() { return Game.Title; }
+        }
+
+        internal static List<Installed> Scan(string root,CancellationToken token)
+        {
+            List<Installed> games = new List<Installed>();
+            if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return games;
+            HashSet<int> ids = new HashSet<int>(), vrIds = new HashSet<int>();
+            string manifest = Path.Combine(root,"config","steamapps.vrmanifest");
+            if (File.Exists(manifest) && new FileInfo(manifest).Length <= 4*1024*1024)
+                foreach (Match match in Regex.Matches(File.ReadAllText(manifest), @"""app_key""\s*:\s*""steam\.app\.(\d+)""", RegexOptions.IgnoreCase))
+                { int id; if (int.TryParse(match.Groups[1].Value,out id)) vrIds.Add(id); }
+            foreach (string library in Libraries(root))
             {
-                SteamGame game = FindManifest(Path.Combine(path, "steamapps"), title, false, token);
-                if (game != null) return game;
+                token.ThrowIfCancellationRequested();
+                string apps = Path.Combine(library,"steamapps");
+                if (!Directory.Exists(apps)) continue;
+                foreach (string file in Directory.EnumerateFiles(apps,"appmanifest_*.acf"))
+                {
+                    token.ThrowIfCancellationRequested(); string text = SmallText(file);
+                    string name = Field(text,"name"), folder = Field(text,"installdir"); int id;
+                    if (!int.TryParse(Field(text,"appid"),out id) || id <= 0 || id == 250820 || name.Length == 0 ||
+                        folder.Length == 0 || folder == "." || folder == ".." || Path.GetFileName(folder) != folder) continue;
+                    string dir = Path.Combine(apps,"common",folder);
+                    if (!Directory.Exists(dir) || !ids.Add(id)) continue;
+                    string known = Known.FirstOrDefault(k => k.Value.Id == id).Key;
+                    games.Add(new Installed { Game = new SteamGame(id,name), Directory = dir, Executable = known, IsVR = known != null || vrIds.Contains(id) });
+                }
             }
-            return null;
+            return games.OrderBy(g => g.Game.Title,StringComparer.CurrentCultureIgnoreCase).ToList();
         }
 
         private static SteamGame FindManifest(string steamapps, string wanted, bool byDirectory, System.Threading.CancellationToken token)

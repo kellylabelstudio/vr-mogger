@@ -9,11 +9,13 @@ namespace VRMogger
         [STAThread]
         private static int Main(string[] args)
         {
+            bool login = Array.Exists(args,a => a.Equals("--minimized",StringComparison.OrdinalIgnoreCase) || a.Equals("/minimized",StringComparison.OrdinalIgnoreCase));
             bool created;
             using (Mutex mutex = new Mutex(true, "VRMogger_SingleInstance", out created))
             {
                 if (!created)
                 {
+                    if (login || HotkeyWindow.Reopen()) return 0;
                     MessageBox.Show("VR Mogger is already running. Open Settings from its icon near the Windows clock.", "VR Mogger", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return 0;
                 }
@@ -28,8 +30,7 @@ namespace VRMogger
                         MessageBox.Show("VR Mogger encountered an unexpected error. Display restoration was attempted. Any unfinished recovery record is kept for next launch.\n\n" + e.Exception.Message, "VR Mogger", MessageBoxButtons.OK, MessageBoxIcon.Error);
                         Application.ExitThread();
                     };
-                    bool minimized = Array.Exists(args, a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase) || a.Equals("/minimized", StringComparison.OrdinalIgnoreCase));
-                    using (context = new TrayContext(minimized)) Application.Run(context);
+                    using (context = new TrayContext(login)) Application.Run(context);
                     return 0;
                 }
                 catch (Exception ex)

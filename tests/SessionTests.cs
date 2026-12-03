@@ -6,6 +6,9 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using System.Threading;
 using System.Text;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Drawing.Imaging;
 using VRMogger;
 
@@ -71,6 +74,26 @@ internal static class SessionTests
     private static int Main()
     {
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
+        Test("Manual and installer launches open the dashboard; sign-in honors the tray choice", delegate {
+            foreach (bool tray in new[] { false,true })
+            {
+                Assert(TrayContext.ShowDashboardAtLaunch(false,false,false,tray),"Hidden manual launch");
+                Assert(TrayContext.ShowDashboardAtLaunch(true,false,true,tray),"Hidden first launch");
+                Assert(TrayContext.ShowDashboardAtLaunch(false,true,true,tray),"Hidden setup repair");
+                Equal(!tray,TrayContext.ShowDashboardAtLaunch(false,false,true,tray));
+            }
+        });
+        Test("Overlapping games use separate monitor journals and independent restore deadlines", MultiMonitor);
+        Test("Imported profiles and pins persist while private path overrides stay local", TransferRoundTrip);
+        Test("VRChat sends silent UTF-8 title and artist to an isolated local OSC receiver", ChatboxLoopback);
+        Test("Steam import matches installed VR entries across libraries without scanning game trees", ScanInstalled);
+        Test("Custom game banner and logo load offline for an unlisted game", CustomArt);
+        Test("Published release checks skip drafts and compare stable and beta tags numerically", delegate {
+            byte[] json = Encoding.UTF8.GetBytes("[{\"tag_name\":\"v1.6.0-beta.10\"},{\"tag_name\":\"v1.7.0\",\"draft\":true},{\"tag_name\":\"v1.6.0-beta.2\"}]");
+            Equal("v1.6.0-beta.10",ReleaseCheck.Newest(json,"1.6.0-beta.9")); Equal(null,ReleaseCheck.Newest(json,"1.6.0"));
+        });
+        Test("Display options filter refresh rates and assign a game monitor from the dashboard", SplitModes);
+        Test("Saving on Appearance leaves the modal dashboard open and Custom settings editable", SaveInPlace);
         Test("A test lasts ten seconds and cannot be taken over by a game", delegate {
             Fixture f = new Fixture(); string error;
             Assert(f.Controller.BeginTest("laptop",Game,delegate { return 100; },out error),error);
@@ -440,6 +463,149 @@ internal static class SessionTests
     {
         string folder = TempFolder(); try { string path = Path.Combine(folder, "recovery.ini"); File.WriteAllText(path, "Version=999\n"); bool threw = false; try { new FileRecoveryStore(path).Load(); } catch (FormatException) { threw = true; } Assert(threw, "Bad recovery silently ignored"); } finally { Directory.Delete(folder, true); }
     }
+    private static void MultiMonitor()
+    {
+        string folder = TempFolder(); Fixture f = new Fixture();
+        try {
+            Settings settings = f.Settings; settings.Triggers.AddRange(new[] { "VRChat.exe","Beat Saber.exe" });
+            settings.GameDisplays["Beat Saber.exe"] = "external"; settings.DelaySeconds = 2;
+            HashSet<string> running = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "VRChat","Beat Saber" };
+            Func<MonitorSessions.Slot,string> match = slot => slot.Profile.FindRunningTrigger(running);
+            using (MonitorSessions fleet = new MonitorSessions(f.Displays,folder))
+            {
+                fleet.Configure(settings); fleet.Poll(true,0,match);
+                Equal(Game,f.Displays.Current["external"]); Equal(Game,f.Displays.Current["laptop"]);
+                Equal(2,Directory.GetFiles(folder,"*.recovery").Length);
+                running.Remove("VRChat"); fleet.Poll(true,100,match); fleet.Poll(true,2099,match); Equal(Game,f.Displays.Current["laptop"]);
+                fleet.Poll(true,2100,match); Equal(Desktop,f.Displays.Current["laptop"]); Equal(Game,f.Displays.Current["external"]);
+                Equal(1,Directory.GetFiles(folder,"*.recovery").Length);
+            }
+            using (MonitorSessions reboot = new MonitorSessions(f.Displays,folder))
+            {
+                Assert(reboot.HasSession,"Second monitor journal not recovered"); string error; Assert(reboot.TryRestore(3000,out error),error);
+                Equal(new DisplayMode(2560,1440,144),f.Displays.Current["external"]); Equal(0,Directory.GetFiles(folder,"*.recovery").Length);
+            }
+        } finally { Directory.Delete(folder,true); }
+    }
+    private static void TransferRoundTrip()
+    {
+        string folder = TempFolder();
+        try {
+            SettingsStore store = new SettingsStore(folder); Settings s = new Settings { ShareMedia = true };
+            s.Triggers.Add("VRChat.exe"); s.GameDisplays["VRChat.exe"] = "external"; s.Banners["VRChat.exe"] = "banner.png";
+            s.Favorites.Add(new FavoriteMode("external",Desktop)); s.Visuals = VisualProfile.Low; s.ChooseVisualProfile(VisualProfile.Custom);
+            s.CustomArtwork = true; s.CustomSmooth = true; s.CustomFlyby = true; store.Save(s);
+            Settings r = store.Load(); Assert(r.ShowGameArtwork && r.FlybyPace == VisualProfile.High && r.TransitionPace == VisualProfile.Low,"Mixed custom profile was lost");
+            Assert(r.ShareMedia && r.Favorites[0].Matches("external",Desktop),"Pin or sharing preference lost");
+            Equal("external",r.DisplayFor("VRChat.exe")); Equal("banner.png",r.Banners["VRChat.exe"]);
+            Settings x = SettingsStore.ReadSettings(store.ConfigPath,true); Equal(0,x.Banners.Count);
+            var f = new Fixture(); Settings saved = null;
+            x.DisplayId = "laptop"; using (SettingsForm form = new SettingsForm(f.Settings,f.Displays,delegate(Settings value) { saved = value; return null; },SystemIcons.Application))
+            {
+                form.Show(); form.ApplyImport(x); Equal(null,saved); ButtonNamed(form,"Save").PerformClick();
+                Assert(saved != null && !saved.ShareMedia && saved.ShowGameArtwork,"Import silently enabled sharing or lost artwork options");
+            }
+        } finally { Directory.Delete(folder,true); }
+    }
+    private static void ChatboxLoopback()
+    {
+        string text = Chatbox.Format("  Midnight\nDrive ","星\tGirl"); Equal("Midnight Drive — 星 Girl",text);
+        Equal("",Chatbox.Format("","Artist")); Equal("Song",Chatbox.Format("Song",null));
+        string clipped = Chatbox.Format(new string('a',142) + "🎵tail",""); Assert(clipped.Length <= 144 && !char.IsSurrogate(clipped[clipped.Length-2]),"Split a surrogate pair");
+        using (UdpClient receiver = new UdpClient(new IPEndPoint(IPAddress.Loopback,0)))
+        {
+            IPEndPoint endpoint = (IPEndPoint)receiver.Client.LocalEndPoint; receiver.Client.ReceiveTimeout = 1500;
+            Chatbox.Send(text,endpoint); IPEndPoint sender = null; byte[] packet = receiver.Receive(ref sender);
+            Equal(0,packet.Length % 4); int offset = 0;
+            foreach (string field in new[] { "/chatbox/input",",sTF",text })
+            {
+                int end = Array.IndexOf(packet,(byte)0,offset); Equal(field,Encoding.UTF8.GetString(packet,offset,end-offset));
+                do { Equal((byte)0,packet[end++]); } while (end % 4 != 0); offset = end;
+            }
+            Equal(packet.Length,offset);
+        }
+    }
+    private static void ScanInstalled()
+    {
+        string root = TempFolder();
+        try {
+            string apps = Path.Combine(root,"steamapps"), lib = Path.Combine(root,"Library2"), second = Path.Combine(lib,"steamapps");
+            Directory.CreateDirectory(apps); Directory.CreateDirectory(Path.Combine(root,"config"));
+            File.WriteAllText(Path.Combine(apps,"libraryfolders.vdf"),"\"path\" \"" + lib.Replace("\\","\\\\") + "\"");
+            Directory.CreateDirectory(Path.Combine(second,"common","VR Game")); Directory.CreateDirectory(Path.Combine(apps,"common","Flat"));
+            File.WriteAllText(Path.Combine(second,"appmanifest_100.acf"),"\"appid\" \"100\" \"name\" \"VR Game\" \"installdir\" \"VR Game\"");
+            File.WriteAllText(Path.Combine(apps,"appmanifest_200.acf"),"\"appid\" \"200\" \"name\" \"Flat\" \"installdir\" \"Flat\"");
+            File.WriteAllText(Path.Combine(root,"config","steamapps.vrmanifest"),"{\"applications\":[{\"app_key\":\"steam.app.100\"}]}");
+            var found = SteamGame.Scan(root,CancellationToken.None); Equal(2,found.Count);
+            Equal(100,found.Single(g => g.IsVR).Game.Id); Equal(null,found.Single(g => g.IsVR).Executable);
+        } finally { Directory.Delete(root,true); }
+    }
+    private static void CustomArt()
+    {
+        string folder = TempFolder();
+        try {
+            string file = Path.Combine(folder,"image.png");
+            using (Bitmap b = new Bitmap(480,160)) b.Save(file,ImageFormat.Png);
+            ArtworkStore source = new ArtworkStore("",folder,delegate { throw new Exception("Custom art triggered HTTP"); });
+            using (GameArtwork art = source.Load(new SteamGame(0,"Custom"),false,CancellationToken.None,file,file))
+            { Equal(480,art.Hero.Width); Equal(240,art.Logo.Width); }
+        } finally { Directory.Delete(folder,true); }
+    }
+    private static void SplitModes()
+    {
+        DisplayMode fast = new DisplayMode(1280,720,144);
+        using (ModePicker picker = new ModePicker("Sample",false))
+        {
+            picker.SetModes(new[] { fast,Game,Desktop },fast);
+            ComboBox rate = (ComboBox)picker.Controls.Find("Sample refresh rate",true)[0];
+            Equal(2,rate.Items.Count); Equal(fast,picker.SelectedMode);
+            ((ComboBox)picker.Controls.Find("Sample resolution",true)[0]).SelectedItem = "1920 × 1080";
+            Equal(1,rate.Items.Count); Equal(Desktop,picker.SelectedMode);
+        }
+        Fixture f = new Fixture(); f.Settings.Triggers.Add("VRChat.exe"); Settings saved = null;
+        using (SettingsForm form = new SettingsForm(f.Settings,f.Displays,delegate(Settings v) { saved = v; return null; },SystemIcons.Application))
+        {
+            form.Show(); ButtonNamed(form,"PinMode").PerformClick(); ButtonNamed(form,"PageGames").PerformClick();
+            ComboBox box = (ComboBox)form.Controls.Find("Monitor for this game",true)[0];
+            box.SelectedItem = box.Items.OfType<DisplayTarget>().Single(x => x.Id == "external");
+            string id = null; form.TestRequested = delegate(string monitor,DisplayMode m) { id = monitor; };
+            form.SetTestAvailable(true); ButtonNamed(form,"TestOverride").PerformClick(); Equal("external",id);
+            ButtonNamed(form,"Save").PerformClick(); Equal("external",saved.DisplayFor("VRChat.exe")); Assert(saved.Favorites[0].Matches("laptop",Game),"Dashboard pin was lost");
+        }
+    }
+    private static void SaveInPlace()
+    {
+        Fixture f = new Fixture(); Settings saved = null; Exception failure = null;
+        using (SettingsForm form = new SettingsForm(f.Settings,f.Displays,delegate(Settings value) { saved = value; return null; },SystemIcons.Application))
+        {
+            form.Shown += delegate { form.BeginInvoke((Action)delegate {
+                try {
+                    ButtonNamed(form,"PageAppearance").PerformClick(); var box = (ComboBox)form.Controls.Find("Visual profile",true)[0];
+                    box.SelectedIndex = (int)VisualProfile.Custom;
+                    CheckBox motion = FindCheck(form,"Animate buttons and switches"); motion.Checked = false;
+                    ButtonNamed(form,"Save").PerformClick(); Application.DoEvents();
+                    Assert(form.Visible && box.Visible && form.DialogResult == DialogResult.None && form.CanCloseForUpdate,"Save left the modal appearance page");
+                    Assert(saved.ShowGameArtwork && saved.TransitionPace == VisualProfile.Low,"Static art mix was not applied");
+                    motion.Checked = true; Assert(!form.CanCloseForUpdate,"Follow-up edit was discarded"); ButtonNamed(form,"Save").PerformClick();
+                    Equal(VisualProfile.Balanced,saved.TransitionPace);
+                    string output = Environment.GetEnvironmentVariable("VRMOGGER_TEST_OUTPUT") ?? Path.GetDirectoryName(Application.ExecutablePath);
+                    SavePreview(form,output,"custom-preview.png");
+                } catch (Exception ex) { failure = ex; } finally { form.Close(); }
+            }); };
+            form.ShowDialog(); if (failure != null) throw failure;
+        }
+    }
+    private static CheckBox FindCheck(Control group,string label)
+    {
+        foreach (Control child in group.Controls)
+        {
+            CheckBox found = child as CheckBox;
+            if (found != null && found.Text == label) return found;
+            found = FindCheck(child,label); if (found != null) return found;
+        }
+        return null;
+    }
+
     private static void LowProfile()
     {
         Fixture f = new Fixture(); f.Settings.Triggers.Add("VRChat.exe"); f.Settings.Visuals = VisualProfile.Low;
@@ -592,8 +758,8 @@ internal static class SessionTests
                         Control target;
                         switch (page)
                         {
-                            case "Display": target = form.Controls.Find("Default Mog Mode",true)[0]; break;
-                            case "Games": target = form.Controls.Find("Game override",true)[0]; break;
+                            case "Display": target = form.Controls.Find("Default Mog Mode resolution",true)[0]; break;
+                            case "Games": target = form.Controls.Find("Game override resolution",true)[0]; break;
                             case "Preferences": target = form.Controls.Find("DebugLogging",true)[0]; break;
                             default: target = ButtonNamed(form,"StartTour"); break;
                         }
@@ -664,7 +830,8 @@ internal static class SessionTests
             ButtonNamed(form, "Theme").PerformClick();
             ButtonNamed(form, "PageGames").PerformClick(); ButtonNamed(form, "AddVRChat").PerformClick();
             ButtonNamed(form, "AddVRChat").PerformClick(); ButtonNamed(form, "AddBeatSaber").PerformClick();
-            ComboBox choice = (ComboBox)form.Controls.Find("Game override", true)[0]; choice.SelectedItem = Desktop;
+            ComboBox size = (ComboBox)form.Controls.Find("Game override resolution", true)[0]; size.SelectedItem = "1920 × 1080";
+            ComboBox rate = (ComboBox)form.Controls.Find("Game override refresh rate",true)[0]; rate.SelectedItem = Desktop;
             ButtonNamed(form, "Save").PerformClick();
             Assert(saved != null && saved.LightTheme, "Theme or save failed"); Equal(2, saved.Triggers.Count);
             Equal(Game, saved.ModeFor("VRChat.exe")); Equal(Desktop, saved.ModeFor("Beat Saber.exe")); Equal(0, f.Displays.Writes.Count);

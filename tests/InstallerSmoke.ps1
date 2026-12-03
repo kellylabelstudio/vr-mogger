@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Installer smoke tests require an isolated GitHub Actions runner.' }
 $repoPath = Split-Path $PSScriptRoot -Parent
 $installPath = Join-Path $env:RUNNER_TEMP ('VRMogger-install-test-' + [guid]::NewGuid().ToString('N'))
-$setupPath = Join-Path $repoPath 'dist\VRMogger-1.5.0-beta.1-Setup.exe'
+$setupPath = Join-Path $repoPath 'dist\VRMogger-1.6.0-beta.1-Setup.exe'
 $base32 = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::CurrentUser, [Microsoft.Win32.RegistryView]::Registry32)
 $uninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\VRMogger'
 $runKey = 'Software\Microsoft\Windows\CurrentVersion\Run'

@@ -30,13 +30,14 @@ namespace VRMogger
         internal ArtworkStore(string steamRoot, string cachePath, Func<string, int, CancellationToken, byte[]> get = null)
         { root = steamRoot; cache = cachePath; fetch = get ?? Get; }
 
-        internal GameArtwork Load(SteamGame game, bool online, CancellationToken token)
+        internal GameArtwork Load(SteamGame game, bool online, CancellationToken token,string banner = null,string logo = null)
         {
             GameArtwork art = new GameArtwork { Title = game.Title };
             try
             {
                 token.ThrowIfCancellationRequested();
-                if (game.Id <= 0) return art;
+                art.Hero = PickedImage(banner,false); art.Logo = PickedImage(logo,true);
+                if (game.Id <= 0 || (art.Hero != null && art.Logo != null)) return art;
                 string id = game.Id.ToString(CultureInfo.InvariantCulture);
                 string file = Path.Combine(cache, id + ".vra");
                 ReadLocal(id, art, token);
@@ -59,7 +60,7 @@ namespace VRMogger
                     if (icon != null) using (MemoryStream stream = new MemoryStream(icon, false)) art.Logo = Thumbnail(stream, true);
                 }
                 token.ThrowIfCancellationRequested();
-                if (art.Hero != null || art.Logo != null) SaveCache(file, art);
+                if (banner == null && logo == null && (art.Hero != null || art.Logo != null)) SaveCache(file, art);
                 return art;
             }
             catch { art.Dispose(); throw; }
@@ -100,6 +101,13 @@ namespace VRMogger
                     if (File.Exists(path)) { header = path; break; }
                 }
             if (art.Logo == null) art.Logo = LocalImage(Path.Combine(dir, prefix + "logo.png"), true);
+        }
+        internal static Bitmap PickedImage(string path,bool logo)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            try { return LocalImage(path,logo); }
+            catch (IOException) { return null; } catch (UnauthorizedAccessException) { return null; }
+            catch (ArgumentException) { return null; }
         }
         private static Bitmap LocalImage(string path, bool logo)
         {
@@ -242,14 +250,14 @@ namespace VRMogger
             catch (SerializationException) { }
             return null;
         }
-        private static byte[] Get(string url, int limit, CancellationToken token)
+        internal static byte[] Get(string url, int limit, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             ServicePointManager.SecurityProtocol = SecurityProtocolType.SystemDefault;
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
 
             req.AllowAutoRedirect = false; req.Timeout = 8000; req.ReadWriteTimeout = 8000;
-            req.UserAgent = "VRMogger/1.3"; req.KeepAlive = false;
+            req.UserAgent = "VRMogger/1.6"; req.KeepAlive = false;
             using (token.Register(req.Abort))
             try
             {

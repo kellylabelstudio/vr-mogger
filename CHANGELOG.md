@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.0-beta.1
+
+- Open the dashboard on installation and manual launch. A second launch brings the existing window forward. Saving applies edits and stays on the current page.
+- Use a wider default window, corrected picker alignment, a sun/moon pill and a Custom profile with four independent artwork and motion options.
+- Choose resolution and refresh separately, set a monitor for each game, and pin monitor modes to the tray. Each target has its own restore timer and crash recovery file.
+- Import selected SteamVR games across Steam libraries and choose local banners and logos.
+- Preview imported settings before saving and check published releases on demand.
+- Opt in to title-and-artist posts from Windows media sessions in the VRChat chatbox.
+
 ## 1.5.0-beta.1
 
 - Update an existing installation in its registered folder, stage the replacement executable, preserve settings and startup, and relaunch after an interactive upgrade. Compatible running versions respond to the installer and can wait for a game to finish or an open draft to close.

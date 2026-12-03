@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $projectPath = $PSScriptRoot
 $outputPath = Join-Path $projectPath 'bin'
 $packagePath = Join-Path $projectPath 'dist'
-$version = '1.5.0-beta.1'
+$version = '1.6.0-beta.1'
 $compilerPath = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $compilerPath)) { $compilerPath = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
 if (-not (Test-Path $compilerPath)) { throw 'The Windows .NET Framework C# compiler was not found.' }
