@@ -49,6 +49,10 @@ namespace VRMogger
         public List<string> Triggers = new List<string>();
         public Dictionary<string, DisplayMode> GameOverrides = new Dictionary<string, DisplayMode>(StringComparer.OrdinalIgnoreCase);
         public bool LightTheme;
+        public int AccentRgb = 0xd5f99c;
+        public bool DownloadArt = true;
+        public Dictionary<string, int> SteamIds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, string> GameTitles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public DisplayMode GameMode = new DisplayMode(1280, 720, 60);
         public DisplayMode DesktopMode = new DisplayMode(1920, 1080, 60);
         public bool RestoreCapturedMode = true;
@@ -62,6 +66,8 @@ namespace VRMogger
             Settings copy = (Settings)MemberwiseClone();
             copy.Triggers = new List<string>(Triggers);
             copy.GameOverrides = new Dictionary<string, DisplayMode>(GameOverrides, StringComparer.OrdinalIgnoreCase);
+            copy.SteamIds = new Dictionary<string, int>(SteamIds, StringComparer.OrdinalIgnoreCase);
+            copy.GameTitles = new Dictionary<string, string>(GameTitles, StringComparer.OrdinalIgnoreCase);
             return copy;
         }
         public string FindRunningTrigger(ISet<string> processes)

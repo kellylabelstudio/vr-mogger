@@ -6,16 +6,14 @@ A Windows tray app that changes one selected desktop display's resolution and re
 
 ## Beta status
 
-Version **1.2.0-beta.1** adds the Display studio, per-game modes, and a saved light/dark theme. This is a beta: automated tests and Windows builds do not replace testing with real monitors, SteamVR, and games. No FPS improvement or fixed memory footprint is promised. The desktop display is separate from the headset's render resolution.
+Version **1.3.0-beta.1** adds game artwork, any-color accents, automatic first-run setup, and a lighter game watcher. This is a beta: automated tests and Windows builds do not replace testing with real monitors, SteamVR, and games. No FPS improvement or fixed memory footprint is promised. The desktop display is separate from the headset's render resolution.
 
 ## Use it
 
 1. Close any older VR Mogger instance using its tray **Exit** menu.
 2. Install the setup package, or extract the portable ZIP and run `VRMogger.exe`.
-3. Choose the monitor to change. Other displays are left alone.
-4. Add executable names such as `VRChat.exe` or `Beat Saber.exe`, or browse to a program.
-5. Choose a supported **Mog Mode**. Under **Preferences**, leave **Restore the mode captured before gaming** enabled unless you want a custom desktop preset.
-6. Save. The app runs near the Windows clock. Launch a listed game, then close all listed games to start the restoration countdown.
+3. On a clean install, VR Mogger selects the primary monitor, enables VRChat and Beat Saber, and saves a supported mode. It prefers 1280 × 720 at 60 Hz and falls back to the current desktop mode. The two-step tour is optional. If the monitor cannot be configured, the dashboard opens for setup.
+4. Launch either game when ready. After all matching games close, VR Mogger restores the desktop. Use **Display** to choose a different monitor or default mode, **Games** for individual overrides, and **Preferences** for restoration and startup options. Choose **Save changes** after editing.
 
 Use **Only trigger when SteamVR is running** if you want to avoid triggering for desktop-mode VRChat while SteamVR is closed. This checks SteamVR processes; it does not detect whether a headset is worn or which runtime a game actually uses.
 
@@ -23,7 +21,21 @@ Use **Only trigger when SteamVR is running** if you want to avoid triggering for
 
 In **Games**, use **+ VRChat**, **+ Beat Saber**, or add another executable. Select a game to give it its own supported display mode. Games set to **Use default Mog Mode** follow the Display page, as does the manual hotkey. If multiple games start in the same poll, the first matching entry in your list wins. That mode stays active through overlapping games and the restore delay. The next session picks a mode again.
 
-**Compare desktop** flips the preview between the current Windows mode and your draft default. Its percentage compares desktop pixels per frame. **Flyby** sends a miniature headset over the wireframe terrain. Both actions run entirely inside the preview. Switch themes in the upper right and choose **Save changes** to keep your preference.
+**Compare desktop** flips the preview between the current Windows mode and the selected game's draft mode. Its percentage compares desktop pixels per frame. **Flyby** sends a miniature headset across the banner. Both actions run entirely inside the preview. Switch themes in the upper right and choose **Save changes** to keep your preference.
+
+## Artwork and appearance
+
+Choose a game above the Display banner. VR Mogger looks for a wide hero and logo in Steam's local artwork files, including per-app hash folders. If needed, it downloads still artwork for just that game. Browsing to a Steam executable matches the installation manifest even when its filename differs from the game title. An exact store-title lookup handles other names. An ambiguous match keeps the fallback. Use **Games → Link Steam artwork** to assign the store App ID yourself.
+
+**Match accent** samples 96 points from the visible banner once and previews its dominant color. **Appearance** includes four swatches and a full RGB picker. The accent follows the navigation, save button, preview labels and fallback landscape. Text contrast adapts to your choice. **Look up game titles and download missing Steam artwork** controls online access. Online lookups send the App ID or the selected game's basename-derived title to Steam. The app can use local or previously downloaded artwork offline.
+
+## During play
+
+With the dashboard closed, the tray has no image renderer or artwork download loop. The watcher normally takes one native process-name snapshot every five seconds while looking for a game. During a matched session it checks the game handle every two seconds, plus a SteamVR handle if required. It scans again when a tracked process exits or a driver, process-access issue, or settings change requires it. Detection pauses when automation is paused or no triggers are configured. Pending display restoration retains its retry timer.
+
+Only one artwork load runs at a time. Changing the game, hiding the Display page, minimizing, or closing cancels the load and releases its displayed bitmaps. Hero thumbnails fit within 960 × 310 and logos within 240 × 88. Downloaded thumbnails live in an 8 MiB bounded cache under `%LocalAppData%\VRMogger\Artwork`. The renderer animates only when you click **Flyby**.
+
+For a measurement on your own hardware, run `tools/Measure-VRMogger.ps1` in PowerShell with the app in the tray. Repeat during the same VR scene. It reports process CPU time, average percentage of one CPU core, and sampled working set and private memory over 60 seconds. The measurement tool runs separately from the app.
 
 ## Requirements and installation
 

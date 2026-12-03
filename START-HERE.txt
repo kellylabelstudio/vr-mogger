@@ -1,12 +1,14 @@
-VR MOGGER 1.2.0-beta.1
+VR MOGGER 1.3.0-beta.1
 Kelly Label Studio x MK2XX2
 
 1. Exit any older VR Mogger from its tray menu first.
 2. Run VRMogger.exe. No administrator rights are needed.
-3. In Display, pick your monitor and default Mog Mode. Compare desktop
-   previews the change. Flyby sends a tiny headset across the landscape.
-4. In Games, add executables and optionally choose a mode for each game.
-5. In Preferences, choose your restore delay, then click Save changes.
+3. On a fresh install, the app sets up the primary monitor for VRChat and
+   Beat Saber. You can play immediately. Skip the short tour at any time.
+4. In Display, select a game above its artwork to see its display profile.
+   In Games, browse to another executable or link its Steam App ID.
+5. In Appearance, pick any accent color or turn off online artwork.
+   Save changes to keep edits. The tray runs independently of the dashboard.
 
 The app changes only the selected Windows desktop monitor. It does not
 change headset resolution and does not guarantee higher VR FPS.

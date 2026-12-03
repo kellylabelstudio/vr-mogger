@@ -4,6 +4,9 @@ using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using System.Threading;
+using System.Text;
+using System.Drawing.Imaging;
 using VRMogger;
 
 internal static class SessionTests
@@ -49,7 +52,7 @@ internal static class SessionTests
     {
         public FakeDisplay Displays = new FakeDisplay();
         public MemoryRecovery Recovery = new MemoryRecovery();
-        public Settings Settings = new Settings { DisplayId = "laptop", GameMode = Game };
+        public Settings Settings = new Settings { DisplayId = "laptop", GameMode = Game, DownloadArt = false };
         public SessionController Controller;
         public Fixture() { Controller = new SessionController(Displays, Recovery); }
         public void Enter() { Controller.Tick(true, Settings, 0); Assert(Controller.IsActive, "Expected active session"); }
@@ -67,6 +70,7 @@ internal static class SessionTests
     [STAThread]
     private static int Main()
     {
+        Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
         Test("Idle never changes a display", delegate { Fixture f = new Fixture(); f.Controller.Tick(false, f.Settings, 0); Equal(0, f.Displays.Writes.Count); });
         Test("Selected external monitor only", delegate {
             Fixture f = new Fixture(); f.Settings.DisplayId = "external"; f.Enter();
@@ -164,6 +168,59 @@ internal static class SessionTests
         if (Environment.OSVersion.Platform == PlatformID.Win32NT)
             Test("Read-only Windows display probe", delegate { NativeDisplayService d = new NativeDisplayService(); foreach (DisplayTarget t in d.GetDisplays()) { DisplayMode m; string e; Assert(d.TryGetCurrent(t.Id, out m, out e), e); Assert(d.GetModes(t.Id).Contains(m), "Current mode missing from supported list"); } });
         else Console.WriteLine("SKIP Read-only Windows display probe (requires Windows)");
+        Test("First launch prepares two games and never writes a display", delegate {
+            Fixture f = new Fixture(); Settings first = new Settings();
+            Assert(FirstLaunch.Configure(first, f.Displays), "Auto-setup failed"); Equal("laptop", first.DisplayId);
+            Equal(Desktop, first.DesktopMode); Equal(Game, first.GameMode); Equal(2, first.Triggers.Count); Equal(0, f.Displays.Writes.Count);
+            Settings fallback = new Settings { GameMode = new DisplayMode(222, 222, 45) };
+            Assert(FirstLaunch.Configure(fallback, f.Displays), "Fallback failed"); Equal(Desktop, fallback.GameMode);
+            f.Displays.Current.Clear(); Assert(!FirstLaunch.Configure(new Settings(), f.Displays), "Configured a missing monitor");
+        });
+        Test("Arbitrary RGB, Steam identity and offline preference round trip", delegate {
+            string dir = TempFolder();
+            try
+            {
+                Settings s = new Settings { AccentRgb = 0x102abc, DownloadArt = false }; s.Triggers.Add("launch.exe");
+                s.SteamIds["launch.exe"] = 123; s.GameTitles["launch.exe"] = "A = 雪";
+                SettingsStore store = new SettingsStore(dir); store.Save(s); Settings read = store.Load();
+                Equal(s.AccentRgb, read.AccentRgb); Equal(false, read.DownloadArt);
+                Equal("A = 雪", SteamGame.ForTrigger("LAUNCH.exe", read).Title);
+                read.Copy().SteamIds.Clear(); Equal(123, read.SteamIds["launch.exe"]);
+            } finally { Directory.Delete(dir, true); }
+        });
+        Test("Steam search accepts only an unambiguous exact title", delegate {
+            string docs = "{\"items\":[{\"id\":9,\"name\":\"Game demo\"},{\"id\":7,\"name\":\"Game!\"}]}";
+            Equal(7, ArtworkStore.ExactResult("game", Encoding.UTF8.GetBytes(docs)).Id);
+            Assert(ArtworkStore.ExactResult("unrelated", Encoding.UTF8.GetBytes(docs)) == null, "Selected wrong game");
+            Assert(ArtworkStore.ExactResult("game", Encoding.UTF8.GetBytes(docs.Replace("Game demo","GAME"))) == null, "Ambiguous result used");
+        });
+        Test("Steam manifest maps an executable and exact installed title", ManifestMatch);
+        Test("Hashed local artwork is bounded and skips network and disk writes", LocalArtwork);
+        Test("Remote art cache supports an offline revisit and enforces its budget", CachedArtwork);
+        Test("One-click accent samples solid and grayscale artwork", delegate {
+            using (Bitmap b = new Bitmap(30,20))
+            using (Graphics g = Graphics.FromImage(b))
+            {
+                g.Clear(Color.FromArgb(100,200,100)); Equal(Color.FromArgb(100,200,100).ToArgb(),Accent.FromArtwork(b).ToArgb());
+                g.Clear(Color.Black); Color neutral = Accent.FromArtwork(b); Equal(neutral.R,neutral.B);
+            }
+        });
+        Test("Decorative artwork handles corrupt and oversized images", delegate {
+            byte[] invalid = new byte[32]; invalid[0] = 137; invalid[1] = 80; invalid[16] = 127; invalid[20] = 127;
+            using (MemoryStream stream = new MemoryStream(invalid)) Assert(ArtworkStore.Thumbnail(stream, false) == null, "Oversized input accepted");
+            using (MemoryStream stream = new MemoryStream(new byte[10])) Assert(ArtworkStore.Thumbnail(stream, true) == null, "Truncated input accepted");
+        });
+        Test("Artwork cancels on navigation and cannot replace a newer selection", ArtworkCancellation);
+        Test("First-run tour skips or finishes without saving or switching", Tour);
+        if (Environment.OSVersion.Platform == PlatformID.Win32NT)
+            Test("Windows game handle skips repeated process snapshots", delegate {
+                using (GameWatcher watcher = new GameWatcher())
+                {
+                    string exe = Path.GetFileName(Application.ExecutablePath); Settings s = new Settings(); s.Triggers.Add(exe);
+                    Equal(exe, watcher.Match(s, false)); Equal(exe, watcher.Match(s, true)); Equal(1, watcher.SnapshotCount);
+                }
+            });
+        else Console.WriteLine("SKIP Windows process-handle probe (requires Windows)");
         Test("Settings window layout and screenshot", UiScreenshot);
         Test("Dashboard preview, quick-add, override, theme and save", DashboardEdits);
         Test("Dashboard cancel leaves saved settings untouched", DashboardCancel);
@@ -180,6 +237,103 @@ internal static class SessionTests
         return failed == 0 ? 0 : 1;
     }
 
+    private static void WaitFor(Func<bool> ready)
+    {
+        System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!ready() && clock.ElapsedMilliseconds < 3500) { Application.DoEvents(); Thread.Sleep(10); }
+        Assert(ready(), "Timed out waiting for dashboard state");
+    }
+    private static byte[] Picture(int width, int height, ImageFormat format)
+    {
+        using (Bitmap b = new Bitmap(width, height))
+        using (MemoryStream stream = new MemoryStream())
+        { using (Graphics g = Graphics.FromImage(b)) g.Clear(Color.CornflowerBlue); b.Save(stream, format); return stream.ToArray(); }
+    }
+    private static void ManifestMatch()
+    {
+        string dir = TempFolder();
+        try
+        {
+            string apps = Path.Combine(dir, "steamapps"), gameDir = Path.Combine(apps, "common", "Any Folder", "Binaries");
+            Directory.CreateDirectory(gameDir);
+            File.WriteAllText(Path.Combine(apps, "appmanifest_42.acf"), "\"appid\" \"42\"\n\"name\" \"Sample Game\"\n\"installdir\" \"Any Folder\"");
+            Equal("Sample Game", SteamGame.FromExecutable(Path.Combine(gameDir,"shipping.exe")).Title);
+            Equal(42, SteamGame.FromInstalledTitle(dir, "SampleGame", CancellationToken.None).Id);
+        } finally { Directory.Delete(dir, true); }
+    }
+    private static void LocalArtwork()
+    {
+        string dir = TempFolder();
+        try
+        {
+            string cache = Path.Combine(dir,"art"), folder = Path.Combine(dir,"appcache","librarycache","42","abc123");
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder,"library_hero.jpg"), Picture(1920,620,ImageFormat.Jpeg));
+            File.WriteAllBytes(Path.Combine(folder,"logo.png"), Picture(800,300,ImageFormat.Png));
+            ArtworkStore store = new ArtworkStore(dir,cache,delegate { throw new Exception("Unexpected network access"); });
+            using (GameArtwork art = store.Load(new SteamGame(42,"Example"),true,CancellationToken.None))
+            { Equal(960,art.Hero.Width); Equal(310,art.Hero.Height); Assert(art.Logo.Width <= 240 && art.Logo.Height <= 88,"Logo bounds"); }
+            Assert(!Directory.Exists(cache), "Local artwork was copied to disk");
+        } finally { Directory.Delete(dir,true); }
+    }
+    private static void CachedArtwork()
+    {
+        string dir = TempFolder();
+        try
+        {
+            string cache = Path.Combine(dir,"art"); Directory.CreateDirectory(cache);
+            File.WriteAllBytes(Path.Combine(cache,"99.vra"), new byte[ArtworkStore.CacheBudget]);
+            int requests = 0;
+            ArtworkStore store = new ArtworkStore("",cache,delegate(string url,int limit,CancellationToken token) {
+                requests++;
+                if (url.Contains("steampowered.com")) return null;
+                return url.EndsWith(".png") ? Picture(500,240,ImageFormat.Png) : Picture(1000,500,ImageFormat.Jpeg);
+            });
+            using (GameArtwork art = store.Load(new SteamGame(42,"Sample"),true,CancellationToken.None)) Assert(art.Hero != null && art.Logo != null,"Fetch failed");
+            Equal(3, requests); Assert(!File.Exists(Path.Combine(cache,"99.vra")), "Old artwork was not evicted");
+            using (GameArtwork art = store.Load(new SteamGame(42,"Sample"),false,CancellationToken.None)) Assert(art.Hero != null && art.Logo != null,"Offline cache failed");
+            Equal(3, requests); File.WriteAllBytes(Path.Combine(cache,"42.vra"),new byte[25]);
+            using (GameArtwork art = store.Load(new SteamGame(42,"Sample"),false,CancellationToken.None)) Assert(art.Hero == null,"Bad cache accepted");
+        } finally { Directory.Delete(dir,true); }
+    }
+    private static void ArtworkCancellation()
+    {
+        Fixture f = new Fixture(); f.Settings.DownloadArt = true; f.Settings.Triggers.Add("VRChat.exe"); f.Settings.Triggers.Add("Beat Saber.exe");
+        string dir = TempFolder();
+        using (ManualResetEventSlim started = new ManualResetEventSlim())
+        using (ManualResetEventSlim stopped = new ManualResetEventSlim())
+        try
+        {
+            ArtworkStore store = new ArtworkStore("",dir,delegate(string url,int limit,CancellationToken token) {
+                if (url.Contains("steampowered.com")) return null;
+                if (url.Contains("/438100/"))
+                { started.Set(); token.WaitHandle.WaitOne(3000); stopped.Set(); token.ThrowIfCancellationRequested(); }
+                return Picture(32,24,url.EndsWith(".png") ? ImageFormat.Png : ImageFormat.Jpeg);
+            });
+            using (SettingsForm form = new SettingsForm(f.Settings,f.Displays,delegate { return null; },SystemIcons.Application,false,null,"",dir,store))
+            {
+                form.Show(); WaitFor(delegate { return started.IsSet; });
+                ((ComboBox)form.Controls.Find("Preview game",true)[0]).SelectedIndex = 1;
+                ModePreview hero = (ModePreview)form.Controls.Find("ModePreview",true)[0];
+                WaitFor(delegate { return stopped.IsSet && hero.HasHero && hero.HasLogo; });
+                Assert(hero.AccessibleName.StartsWith("Beat Saber"), "Stale result replaced selected game");
+                ButtonNamed(form,"PageGames").PerformClick(); Assert(!hero.HasHero && !hero.HasLogo,"Hidden page retained images"); form.Close();
+            }
+        } finally { Directory.Delete(dir,true); }
+    }
+    private static void Tour()
+    {
+        Fixture f = new Fixture(); bool saved = false;
+        using (SettingsForm form = new SettingsForm(f.Settings,f.Displays,delegate { saved = true; return null; },SystemIcons.Application,true,null))
+        {
+            form.Show(); Application.DoEvents(); Assert(ButtonNamed(form,"SkipTour").Visible,"First-run hint missing");
+            ButtonNamed(form,"SkipTour").PerformClick(); Assert(!ButtonNamed(form,"SkipTour").Visible,"Skip failed");
+            ButtonNamed(form,"PageAppearance").PerformClick(); ButtonNamed(form,"AccentOrchid").PerformClick();
+            ButtonNamed(form,"StartTour").PerformClick(); ButtonNamed(form,"TourNext").PerformClick(); ButtonNamed(form,"TourNext").PerformClick();
+            Assert(!ButtonNamed(form,"SkipTour").Visible && !saved, "Tour performed a save or switch");
+            Equal(0,f.Displays.Writes.Count); form.Close();
+        }
+    }
     private static string TempFolder() { string p = Path.Combine(Path.GetTempPath(), "VRMoggerTests-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(p); return p; }
     private static void LegacyConfig()
     {
@@ -208,23 +362,40 @@ internal static class SessionTests
     }
     private static void UiScreenshot()
     {
-        Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
         Fixture f = new Fixture(); f.Settings.Triggers.Add("VRChat.exe"); f.Settings.Triggers.Add("Beat Saber.exe");
-        using (SettingsForm form = new SettingsForm(f.Settings, f.Displays, delegate(Settings s) { return null; }, SystemIcons.Application))
+        f.Settings.GameOverrides["Beat Saber.exe"] = new DisplayMode(2560, 1440, 144);
+        string sample = Environment.GetEnvironmentVariable("VRMOGGER_PREVIEW_STEAM");
+        using (SettingsForm form = new SettingsForm(f.Settings, f.Displays, delegate(Settings s) { return null; }, SystemIcons.Application, false, null, sample))
         {
             form.Show(); Application.DoEvents();
+            if (!string.IsNullOrEmpty(sample)) WaitFor(delegate { return ((ModePreview)form.Controls.Find("ModePreview", true)[0]).HasLogo; });
             Console.WriteLine("Settings dimensions: " + form.Width + " x " + form.Height + "; client " + form.ClientSize + "; content " + form.Controls[0].Size);
             string output = Environment.GetEnvironmentVariable("VRMOGGER_TEST_OUTPUT") ?? Path.GetDirectoryName(Application.ExecutablePath);
             Directory.CreateDirectory(output);
             SavePreview(form, output, "settings-preview.png");
             Assert(form.Width >= 600 && form.Height > 400, "Unexpectedly small settings window");
             CheckControls(form, form);
-            foreach (string page in new[] { "Games", "Preferences" })
+            foreach (string page in new[] { "Games", "Preferences", "Appearance" })
             {
                 ButtonNamed(form, "Page" + page).PerformClick(); Application.DoEvents();
                 CheckControls(form, form);
                 SavePreview(form, output, page.ToLowerInvariant() + "-preview.png");
             }
+            ButtonNamed(form,"AccentOrchid").PerformClick();
+            ButtonNamed(form,"PageDisplay").PerformClick();
+            ((ComboBox)form.Controls.Find("Preview game",true)[0]).SelectedIndex = 1;
+            ModePreview banner = (ModePreview)form.Controls.Find("ModePreview",true)[0];
+            if (!string.IsNullOrEmpty(sample)) WaitFor(delegate { return banner.HasLogo && banner.HasHero; });
+            if (!string.IsNullOrEmpty(sample))
+            {
+                ButtonNamed(form,"MatchAccent").PerformClick();
+                Assert(ButtonNamed(form,"Save").BackColor != Color.FromArgb(197,154,255),"Match did not apply a banner color");
+                ButtonNamed(form,"PageAppearance").PerformClick(); ButtonNamed(form,"AccentOrchid").PerformClick();
+                ButtonNamed(form,"PageDisplay").PerformClick(); WaitFor(delegate { return banner.HasHero && banner.HasLogo; });
+            }
+            Assert(banner.AccessibleName.Contains("Beat Saber") && banner.AccessibleName.Contains("144 Hz"), "Selected game preview ignored override");
+            Equal(Color.FromArgb(197,154,255), ButtonNamed(form,"Save").BackColor);
+            SavePreview(form, output, "beat-saber-preview.png");
             form.Close();
         }
     }

@@ -19,7 +19,7 @@ Before a public release, test on a Windows 11 machine with the monitor modes alr
 
 ## Resource and VR measurements
 
-After startup settles, record Task Manager CPU and memory with Settings closed. Compare the same VR scene and graphics settings with the app idle and with a selected lower desktop mode. Record GPU/CPU frame times and headset refresh. Do not equate executable file size with RAM, or a lower desktop resolution with guaranteed headset FPS gains.
+After startup settles, run `tools/Measure-VRMogger.ps1` with the dashboard closed. Repeat during a sustained game session and after restoration. Record the sampled working set, private memory and one-core CPU average. Check the five-second idle detection interval and verify the SteamVR-only gate after closing and restarting the runtime. Compare the same VR scene and graphics settings with the app idle and with a selected lower desktop mode. Record GPU/CPU frame times and headset refresh. Do not equate executable file size with RAM, or a lower desktop resolution with guaranteed headset FPS gains.
 
 ## Release record
 

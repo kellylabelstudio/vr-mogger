@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0-beta.1
+
+- Add Steam hero artwork and small logos to the selected game's display preview. Prefer local assets, downsize downloaded art, and cap retained cache data at 8 MiB.
+- Match browsed Steam games by installation manifest. Support exact title lookup, explicit App ID linking, offline artwork and an accent-colored fallback.
+- Add any-color accents, one-click artwork color matching, contrast-aware text, and a skippable two-stop tour. Automatically configure a supported primary-display mode for VRChat and Beat Saber on a clean install.
+- Use native process snapshots while waiting, then lightweight handle checks during a match. Release artwork when leaving the preview.
+- Include a separate Windows resource sampler.
+
 ## 1.2.0-beta.1
 
 - Organize the native dashboard into Display, Games, and Preferences, with persistent dark and light themes.

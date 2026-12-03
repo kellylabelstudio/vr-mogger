@@ -63,9 +63,20 @@ namespace VRMogger
                     string name = Settings.NormalizeProcess(raw);
                     if (!settings.Triggers.Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase))) settings.Triggers.Add(name);
                 }
+            string hex; int rgb;
+            if (v.TryGetValue("Accent", out hex) && hex.Length == 6 && int.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out rgb))
+                settings.AccentRgb = rgb;
+            settings.DownloadArt = ReadBool(v, "DownloadArt", true);
             settings.LightTheme = ReadBool(v, "LightTheme", false);
             foreach (string trigger in settings.Triggers)
             {
+                string suffix = OverrideKey(trigger), title;
+                int id = ReadInt(v, "SteamId." + suffix, 0);
+                if (id > 0)
+                {
+                    settings.SteamIds[trigger] = id;
+                    if (v.TryGetValue("Title64." + suffix, out title)) settings.GameTitles[trigger] = AtomicFile.Decode(title);
+                }
                 string savedMode;
                 if (v.TryGetValue(OverrideKey(trigger), out savedMode))
                     settings.GameOverrides.Add(trigger, DisplayMode.Parse(savedMode));
@@ -75,7 +86,7 @@ namespace VRMogger
         public void Save(Settings settings)
         {
             if (settings.DelaySeconds < 0 || settings.DelaySeconds > 300) throw new ArgumentException("Restore delay must be 0 to 300 seconds.");
-            StringBuilder b = new StringBuilder("Version=3\n");
+            StringBuilder b = new StringBuilder("Version=4\n");
             b.AppendLine("DisplayId64=" + AtomicFile.Encode(settings.DisplayId));
             WriteMode(b, "Mog", settings.GameMode); WriteMode(b, "Desk", settings.DesktopMode);
             b.AppendLine("RestoreCapturedMode=" + settings.RestoreCapturedMode);
@@ -88,9 +99,17 @@ namespace VRMogger
             foreach (string raw in settings.Triggers)
             { string name = Settings.NormalizeProcess(raw); if (!triggers.Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase))) triggers.Add(name); }
             b.AppendLine("Triggers=" + string.Join("|", triggers.ToArray()));
+            b.AppendLine("Accent=" + settings.AccentRgb.ToString("X6", CultureInfo.InvariantCulture));
+            b.AppendLine("DownloadArt=" + settings.DownloadArt);
             b.AppendLine("LightTheme=" + settings.LightTheme);
             foreach (string trigger in triggers)
             {
+                int id; string title;
+                if (settings.SteamIds.TryGetValue(trigger, out id) && id > 0)
+                {
+                    b.AppendLine("SteamId." + OverrideKey(trigger) + "=" + id.ToString(CultureInfo.InvariantCulture));
+                    if (settings.GameTitles.TryGetValue(trigger, out title)) b.AppendLine("Title64." + OverrideKey(trigger) + "=" + AtomicFile.Encode(title));
+                }
                 DisplayMode mode;
                 if (settings.GameOverrides.TryGetValue(trigger, out mode)) b.AppendLine(OverrideKey(trigger) + "=" + mode.Serialize());
             }

@@ -11,14 +11,26 @@ namespace VRMogger
     {
         private DisplayMode current, mog;
         private bool showCurrent;
-        private readonly Button compare, flyby;
+        private readonly Button compare, flyby, match;
+        internal event Action<Color> AccentMatched;
         private readonly Timer flightTimer = new Timer { Interval = 33 };
         private readonly Stopwatch flight = new Stopwatch();
         private readonly Font eyebrow = new Font("Segoe UI", 9, FontStyle.Bold);
         private readonly Font readout = new Font("Segoe UI", 24, FontStyle.Bold);
         private readonly Font detail = new Font("Segoe UI", 10);
-        private static readonly Color Lime = Color.FromArgb(205, 249, 111);
-        private static readonly Color Ice = Color.FromArgb(151, 221, 255);
+        private Color themeAccent = Color.FromArgb(213, 249, 156);
+        private GameArtwork artwork;
+        internal bool HasHero { get { return artwork != null && artwork.Hero != null; } }
+        internal bool HasLogo { get { return artwork != null && artwork.Logo != null; } }
+        private string gameTitle = "";
+        internal void SetAccent(Color color)
+        { if (themeAccent != color) { themeAccent = color; Invalidate(); } }
+        internal void SetArtwork(string title, GameArtwork value)
+        {
+            if (artwork != null) artwork.Dispose();
+            artwork = value; gameTitle = value == null ? title : value.Title;
+            UpdateView();
+        }
 
         public ModePreview()
         {
@@ -26,7 +38,7 @@ namespace VRMogger
             AccessibleRole = AccessibleRole.Grouping;
             DoubleBuffered = true;
             SetStyle(ControlStyles.ResizeRedraw, true);
-            Height = 186;
+            Height = 188;
             Dock = DockStyle.Top;
             BackColor = Color.FromArgb(19, 29, 37);
             compare = new Button { Name = "CompareMode", Text = "Compare desktop", AutoSize = true,
@@ -42,10 +54,15 @@ namespace VRMogger
             flyby.Click += delegate { flight.Restart(); flightTimer.Start(); Invalidate(); };
             flightTimer.Tick += delegate { if (flight.ElapsedMilliseconds >= 2300) StopFlight(); Invalidate(); };
             VisibleChanged += delegate { if (!Visible) StopFlight(); };
-            Controls.Add(compare); Controls.Add(flyby);
+            match = new Button { Name = "MatchAccent", Text = "Match accent", AccessibleName = "Match accent to game artwork",
+                AutoSize = true, Enabled = false, FlatStyle = FlatStyle.Flat, ForeColor = Color.White, BackColor = compare.BackColor,
+                Cursor = Cursors.Hand, Padding = compare.Padding, UseVisualStyleBackColor = false };
+            match.FlatAppearance.BorderColor = compare.FlatAppearance.BorderColor;
+            match.Click += delegate { if (HasHero && AccentMatched != null) AccentMatched(Accent.FromArtwork(artwork.Hero)); };
+            Controls.Add(compare); Controls.Add(flyby); Controls.Add(match);
         }
 
-        private void StopFlight() { flightTimer.Stop(); flight.Reset(); }
+        internal void StopFlight() { flightTimer.Stop(); flight.Reset(); }
 
         public void SetModes(DisplayMode desktop, DisplayMode game)
         {
@@ -56,10 +73,12 @@ namespace VRMogger
 
         private void UpdateView()
         {
+            match.Visible = HasHero;
+            match.Enabled = HasHero;
             compare.Enabled = current != null && mog != null;
             compare.Text = showCurrent ? "Preview Mog Mode" : "Compare desktop";
             DisplayMode mode = showCurrent ? current : mog;
-            AccessibleName = (showCurrent ? "Current desktop preview" : "Mog Mode preview") + (mode == null ? ", unavailable" : ", " + mode + ", " + Comparison());
+            AccessibleName = gameTitle + " " + (showCurrent ? "Current desktop preview" : "Mog Mode preview") + (mode == null ? ", unavailable" : ", " + mode + ", " + Comparison());
             Invalidate();
         }
 
@@ -80,6 +99,7 @@ namespace VRMogger
             float unit = Math.Max(1f, Font.Height / 17f);
             if (flyby != null) flyby.Location = new Point(Width - flyby.Width - (int)(12 * unit), (int)(10 * unit));
             compare.Location = new Point((int)(20 * unit), Height - compare.Height - (int)(14 * unit));
+            if (match != null) match.Location = new Point(compare.Right + (int)(6 * unit), compare.Top);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -88,20 +108,38 @@ namespace VRMogger
             if (Width <= 0 || Height <= 0) return;
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            Color accent = showCurrent ? Ice : Lime;
+            Color accent = Accent.Legible(themeAccent, BackColor);
             using (LinearGradientBrush sky = new LinearGradientBrush(ClientRectangle, Color.FromArgb(19, 26, 35),
-                showCurrent ? Color.FromArgb(26, 57, 80) : Color.FromArgb(39, 64, 62), 10f)) g.FillRectangle(sky, ClientRectangle);
+                Accent.Mix(BackColor, themeAccent, .20), 10f)) g.FillRectangle(sky, ClientRectangle);
 
-            GraphicsState state = g.Save();
-            g.TranslateTransform(Width * 0.43f, 0);
-            g.ScaleTransform(Width * 0.57f / 330f, Height / 180f);
-            using (Brush stars = new SolidBrush(Color.FromArgb(100, 217, 240, 238)))
-                for (int i = 0; i < 31; i++) g.FillEllipse(stars, (i * 83) % 329, (i * 43) % 63, 1.3f, 1.3f);
-            DrawTerrain(g, accent, showCurrent);
-            g.Restore(state);
-            using (LinearGradientBrush fade = new LinearGradientBrush(new RectangleF(0, 0, Width * .78f, Height),
-                Color.FromArgb(255, 19, 26, 35), Color.FromArgb(0, 19, 26, 35), 0f))
-                g.FillRectangle(fade, 0, 0, Width * .78f, Height);
+            if (artwork != null && artwork.Hero != null)
+            {
+                Bitmap hero = artwork.Hero;
+                float ratio = Math.Max(Width / (float)hero.Width, Height / (float)hero.Height);
+                float w = hero.Width * ratio, h = hero.Height * ratio;
+                g.DrawImage(hero, (Width-w)/2, (Height-h)/2, w, h);
+            }
+            else
+            {
+                GraphicsState state = g.Save();
+                g.TranslateTransform(Width * .43f, 0);
+                g.ScaleTransform(Width * .57f / 330f, Height / 180f);
+                DrawTerrain(g, accent, showCurrent);
+                g.Restore(state);
+            }
+            using (LinearGradientBrush fade = new LinearGradientBrush(ClientRectangle,
+                Color.FromArgb(247, 15, 21, 29), Color.FromArgb(8, 15, 21, 29), 0f))
+            {
+                fade.Blend = new Blend { Positions = new float[] { 0, .36f, .78f, 1 }, Factors = new float[] { 0, .12f, .91f, 1 } };
+                g.FillRectangle(fade, ClientRectangle);
+            }
+            if (artwork != null && artwork.Logo != null && Width > 315)
+            {
+                Bitmap logo = artwork.Logo;
+                float scale = Math.Min(1f, Math.Min(Width * .25f / logo.Width, Height * .29f / logo.Height));
+                float w = logo.Width * scale, h = logo.Height * scale;
+                g.DrawImage(logo, Width-w-19, Height-h-16, w, h);
+            }
 
             if (flight.IsRunning)
             {
@@ -128,10 +166,16 @@ namespace VRMogger
                 g.DrawString(showCurrent ? "DESKTOP PREVIEW" : "MOG MODE PREVIEW", eyebrow, accentBrush, x + 13 * unit, y);
             }
             string dimensions = mode == null ? "No signal" : mode.Width + " × " + mode.Height;
-            g.DrawString(dimensions, readout, Brushes.White, x - 2, y + 24 * unit);
+            bool hasTitle = !string.IsNullOrEmpty(gameTitle);
+            using (StringFormat trim = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+                g.DrawString(hasTitle ? gameTitle : dimensions, readout, Brushes.White,
+                    new RectangleF(x - 2, y + 22 * unit, Width * .77f, 48 * unit), trim);
             string refresh = mode == null ? "" : (mode.Refresh > 1 ? mode.Refresh + " Hz" : "Default refresh") + "   /   ";
             using (Brush muted = new SolidBrush(Color.FromArgb(208, 221, 222)))
-                g.DrawString(refresh + Comparison(), detail, muted, x, y + 73 * unit);
+                {
+                    if (hasTitle) g.DrawString(dimensions + (mode != null && mode.Refresh > 1 ? "   /   " + mode.Refresh + " Hz" : ""), detail, Brushes.White, x, y + 67 * unit);
+                    g.DrawString((hasTitle ? "" : refresh) + Comparison(), detail, muted, x, y + (hasTitle ? 90 : 73) * unit);
+                }
             SettingsForm.RoundCorners(this, g);
         }
 
@@ -156,7 +200,7 @@ namespace VRMogger
                 }
                 if (z > 0)
                 {
-                    using (Brush face = new SolidBrush(Color.FromArgb(21 + z / 3, 43 + z / 3, 48 + z / 3)))
+                    using (Brush face = new SolidBrush(Accent.Mix(Color.FromArgb(19,26,35), accent, .04 + z / 310.0)))
                     using (Pen wire = new Pen(Color.FromArgb(85 + z * 4, accent), .85f))
                     {
                         PointF[] strip = new PointF[2 * (across + 1)];
@@ -173,7 +217,7 @@ namespace VRMogger
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { flightTimer.Dispose(); eyebrow.Dispose(); readout.Dispose(); detail.Dispose(); }
+            if (disposing) { if (artwork != null) artwork.Dispose(); flightTimer.Dispose(); eyebrow.Dispose(); readout.Dispose(); detail.Dispose(); }
             base.Dispose(disposing);
         }
     }
