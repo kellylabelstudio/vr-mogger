@@ -316,6 +316,8 @@ internal static class SessionTests
         Test("Status reflects monitor availability, setup, paused automation and a failed game check", Readiness);
         Test("Status distinguishes an active mode, a normal delay and a failed restore", SessionStates);
         Test("Status text survives theme and accent changes, with readable colors in both palettes", StatusPalette);
+        Test("Accent presets expose names, respond to keyboard selection and preserve a custom RGB", AccentPresets);
+        Test("Accent grid reflows without hiding or overlapping rectangular color targets", AccentLayout);
         Test("First-run tour skips or finishes without saving or switching", Tour);
         if (Environment.OSVersion.Platform == PlatformID.Win32NT)
             Test("Windows game handle skips repeated process snapshots", delegate {
@@ -519,6 +521,90 @@ internal static class SessionTests
         f.Recovery.FailLoad = true; try { f.Controller.LoadRecovery(); } catch (IOException) { }
         Equal(AutomationStatus.Recovery,f.Controller.State);
     }
+    private static void PaletteKey(AccentSwatch swatch, Keys key)
+    {
+        Assert(swatch.Focus(),"Could not focus the swatch");
+        Message message = Message.Create(swatch.Handle,0x100,(IntPtr)(int)key,IntPtr.Zero);
+        Assert(swatch.PreProcessMessage(ref message),"Palette did not handle " + key);
+    }
+
+    private static void AccentPresets()
+    {
+        Fixture f = new Fixture(); f.Settings.AccentRgb = 0x135b70; Settings saved = null;
+        using (SettingsForm form = new SettingsForm(f.Settings,f.Displays,delegate(Settings s) { saved = s.Copy(); return null; },SystemIcons.Application))
+        {
+            form.Show(); ButtonNamed(form,"PageAppearance").PerformClick(); Application.DoEvents();
+            AccentSwatch first = SwatchNamed(form,"Mint");
+            AccentSwatch[] swatches = first.Parent.Controls.Cast<AccentSwatch>().ToArray();
+            Equal(16,swatches.Length); Equal(16,swatches.Select(s => s.SwatchColor.ToArgb()).Distinct().Count());
+            Equal(16,swatches.Select(s => s.AccessibleName).Distinct().Count());
+            foreach (AccentSwatch s in swatches)
+            {
+                Equal(AccessibleRole.RadioButton,s.AccessibilityObject.Role);
+                using (Bitmap pixels = new Bitmap(s.Width,s.Height))
+                {
+                    s.DrawToBitmap(pixels,s.ClientRectangle);
+                    Equal(s.SwatchColor.ToArgb(),pixels.GetPixel(s.Width/2,s.Height/2).ToArgb());
+                }
+                Equal(s.AccessibleName,s.AccessibilityObject.Name);
+                Equal(s.AccessibleDescription,s.AccessibilityObject.Description);
+                Equal("#"+(s.SwatchColor.ToArgb() & 0xffffff).ToString("X6"),s.AccessibleDescription);
+                Assert(Contrast(s.SwatchColor,Accent.Ink(s.SwatchColor)) >= 4.5,"Unreadable check on " + s.AccessibleName);
+            }
+            first.Focus(); ButtonNamed(form,"Theme").PerformClick();
+            Equal(0,swatches.Count(s => s.Checked)); Equal(1,swatches.Count(s => s.TabStop));
+            Assert(ButtonNamed(form,"ChooseAccent").AccessibleDescription.Contains("#135B70"),"Focusing the palette replaced the custom color");
+            PaletteKey(first,Keys.Right);
+            AccentSwatch jade = SwatchNamed(form,"Jade"); Assert(jade.Checked && jade.Focused,"Right did not select Jade");
+            PaletteKey(jade,Keys.Down); Assert(SwatchNamed(form,"Ruby").Checked,"Down did not move a row");
+            PaletteKey(SwatchNamed(form,"Ruby"),Keys.End);
+            AccentSwatch last = SwatchNamed(form,"Graphite");
+            Assert(last.Checked && last.TabStop && last.Focused,"End did not select the last preset");
+            Equal(1,swatches.Count(s => s.Checked)); Equal(1,swatches.Count(s => s.TabStop));
+            Assert((last.AccessibilityObject.State & AccessibleStates.Checked) != 0,"Selected color is missing its accessible checked state");
+            PaletteKey(last,Keys.Home); Assert(first.Checked,"Home did not return to Mint");
+            last.AccessibilityObject.DoDefaultAction(); Assert(last.Checked,"Accessible selection did not apply the color");
+            ButtonNamed(form,"PageDisplay").PerformClick(); ButtonNamed(form,"PageAppearance").PerformClick();
+            Assert(last.Checked,"The selected preset was lost on navigation"); Equal(null,saved);
+            ButtonNamed(form,"Save").PerformClick(); Equal(0x424b5a,saved.AccentRgb); form.Close();
+        }
+        using (SettingsForm reopened = new SettingsForm(saved,f.Displays,delegate { return null; },SystemIcons.Application))
+        {
+            reopened.Show(); ButtonNamed(reopened,"PageAppearance").PerformClick();
+            Assert(SwatchNamed(reopened,"Graphite").Checked,"Saved selection was not restored");
+        }
+    }
+
+    private static void AccentLayout()
+    {
+        Fixture f = new Fixture(); f.Settings.Triggers.Add("VRChat.exe");
+        using (SettingsForm form = new SettingsForm(f.Settings,f.Displays,delegate { return null; },SystemIcons.Application))
+        {
+            form.Show(); ButtonNamed(form,"PageAppearance").PerformClick(); Application.DoEvents();
+            AccentPalette grid = (AccentPalette)form.Controls.Find("AccentPalette",true)[0];
+            float dpi; using (Graphics g = form.CreateGraphics()) dpi = g.DpiX / 96f;
+            foreach (int width in new[] { 1120,454,1120 })
+            {
+                form.ClientSize = new Size((int)(width*dpi),(int)(700*dpi)); Application.DoEvents();
+                int columns = width == 454 ? 4 : 8;
+                Equal(columns,grid.ColumnCount);
+                List<Rectangle> bounds = new List<Rectangle>();
+                foreach (AccentSwatch swatch in grid.Controls)
+                {
+                    Assert(grid.ClientRectangle.Contains(swatch.Bounds),"Clipped " + swatch.AccessibleName);
+                    Assert(swatch.Width > swatch.Height && swatch.Height >= 28*dpi,"Small accent target at width " + width);
+                    Assert(!bounds.Any(b => b.IntersectsWith(swatch.Bounds)),"Overlapping accent targets");
+                    bounds.Add(swatch.Bounds);
+                }
+                Equal(16/columns,bounds.Select(b => b.Top).Distinct().Count());
+                PaletteKey(SwatchNamed(form,"Mint"),Keys.Down);
+                Assert(SwatchNamed(form,columns == 4 ? "Azure" : "Rose").Checked,"Keyboard navigation did not follow the visible rows");
+            }
+            string output = Environment.GetEnvironmentVariable("VRMOGGER_TEST_OUTPUT") ?? Path.GetDirectoryName(Application.ExecutablePath);
+            ButtonNamed(form,"Theme").PerformClick(); Application.DoEvents();
+            SavePreview(form,output,"accent-light-preview.png");
+        }
+    }
     private static void StatusPalette()
     {
         Fixture f = new Fixture();
@@ -528,7 +614,7 @@ internal static class SessionTests
             foreach (AutomationStatus state in new[] { AutomationStatus.Ready,AutomationStatus.Paused,AutomationStatus.Setup })
             {
                 form.SetStatus(state); Equal(state.Label,readout.Text); Equal(state.Summary,readout.AccessibleName);
-                ButtonNamed(form,"PageAppearance").PerformClick(); ButtonNamed(form,"AccentCoral").PerformClick();
+                ButtonNamed(form,"PageAppearance").PerformClick(); SwatchNamed(form,"Coral").PerformClick();
                 ButtonNamed(form,"Theme").PerformClick(); Equal(state.Label,readout.Text); Equal(state.Summary,readout.AccessibleName);
                 foreach (bool light in new[] { false,true })
                 {
@@ -797,8 +883,17 @@ internal static class SessionTests
                 ButtonNamed(form, "Page" + page).PerformClick(); Application.DoEvents();
                 CheckControls(form, form);
                 SavePreview(form, output, page.ToLowerInvariant() + "-preview.png");
+                if (page == "Appearance")
+                {
+                    Control card = form.Controls.Find("AccentPalette",true)[0].Parent;
+                    using (Bitmap bitmap = new Bitmap(card.Width,card.Height))
+                    {
+                        card.DrawToBitmap(bitmap,card.ClientRectangle);
+                        bitmap.Save(Path.Combine(output,"accent-preview.png"),ImageFormat.Png);
+                    }
+                }
             }
-            ButtonNamed(form,"AccentOrchid").PerformClick();
+            SwatchNamed(form,"Orchid").PerformClick();
             ButtonNamed(form,"PageDisplay").PerformClick();
             ((ComboBox)form.Controls.Find("Preview game",true)[0]).SelectedIndex = 1;
             ModePreview banner = (ModePreview)form.Controls.Find("ModePreview",true)[0];
@@ -807,7 +902,7 @@ internal static class SessionTests
             {
                 ArtworkOption(form,"MatchAccent");
                 Assert(ButtonNamed(form,"Save").BackColor != Color.FromArgb(197,154,255),"Match did not apply a banner color");
-                ButtonNamed(form,"PageAppearance").PerformClick(); ButtonNamed(form,"AccentOrchid").PerformClick();
+                ButtonNamed(form,"PageAppearance").PerformClick(); SwatchNamed(form,"Orchid").PerformClick();
                 ButtonNamed(form,"PageDisplay").PerformClick(); WaitFor(delegate { return banner.HasHero && banner.HasLogo; });
             }
             Assert(banner.AccessibleName.Contains("Beat Saber") && banner.AccessibleName.Contains("144 Hz"), "Selected game preview ignored override");
@@ -929,6 +1024,7 @@ internal static class SessionTests
         Assert(options.ContextMenuStrip.Visible && options.ContextMenuStrip.Items[name].Enabled,"Unavailable artwork action: "+name);
         options.ContextMenuStrip.Items[name].PerformClick(); options.ContextMenuStrip.Close();
     }
+    private static AccentSwatch SwatchNamed(Form form, string name) { return (AccentSwatch)form.Controls.Find("Accent"+name,true)[0]; }
     private static Button ButtonNamed(Form form, string name) { return (Button)form.Controls.Find(name, true)[0]; }
     private static void DashboardEdits()
     {

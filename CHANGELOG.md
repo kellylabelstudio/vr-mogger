@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.0-beta.2
+
+- Replace the four labeled accent buttons with 16 rectangular swatches. A checkmark identifies the selection. The palette supports keyboard navigation, hover names, and named radio buttons for assistive technology.
+
 ## 1.7.0-beta.1
 
 - Show a dismissible, two-step welcome on the first dashboard and remember the choice independently of settings and recovery.

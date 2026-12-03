@@ -6,7 +6,7 @@ A Windows tray app that applies a resolution and refresh rate per game and monit
 
 ## Beta status
 
-Version **1.7.0-beta.1** adds a one-time welcome dialog and consistent automation status in the dashboard and tray. A fresh install or the first dashboard opened after updating to this version offers **Take the quick tour** and **I’ll look around myself**. Either choice is remembered locally. You can replay the tour from Appearance.
+Version **1.7.0-beta.2** adds 16 accent swatches to Appearance. A fresh install or the first dashboard opened after upgrading from a version before 1.7 offers **Take the quick tour** and **I’ll look around myself**. Either choice is remembered locally. You can replay the tour from Appearance.
 
 ## Use it
 
@@ -53,7 +53,7 @@ Windows reduced-motion preferences take priority. Each profile uses the same tra
 
 Choose a game above the Display banner. VR Mogger looks for a wide hero and logo in Steam's local artwork files, including per-app hash folders. If needed, it downloads still artwork for just that game. Browsing to a Steam executable matches the installation manifest even when its filename differs from the game title. An exact store-title lookup handles other names. An ambiguous match keeps the fallback. Use **Games → Artwork** to link a Steam App ID or choose a local PNG or JPEG banner and logo independently. Move or remove the file and automatic artwork takes over. Each chosen file can be up to 3 MiB and 6 megapixels. Choose **Use automatic artwork** to clear the local overrides.
 
-**Artwork → Match accent to game** samples 96 points from the visible banner once and previews its dominant color. **Appearance** includes four swatches and a full RGB picker. The accent follows the navigation, save button, preview labels and offline banner. Text contrast adapts to your choice. **Look up game titles and download missing Steam artwork** controls online access. Online lookups send the App ID or the selected game's basename-derived title to Steam. The app can use local or previously downloaded artwork offline.
+**Artwork → Match accent to game** samples 96 points from the visible banner once and previews its dominant color. **Appearance** includes 16 solid color swatches and a full RGB picker under **Custom color…**. The current preset has a checkmark. Hover for a color name and hex value, or tab to the palette and use the arrow keys. The accent follows the navigation, save button, preview labels and offline banner. Text contrast adapts to your choice. **Look up game titles and download missing Steam artwork** controls online access. Online lookups send the App ID or the selected game's basename-derived title to Steam. The app can use local or previously downloaded artwork offline.
 
 ## VRChat chatbox
 

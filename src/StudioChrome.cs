@@ -131,13 +131,7 @@ namespace VRMogger
                     else g.DrawLine(marker,(Width-length)/2+offset,Height-3*scale,(Width+length)/2+offset,Height-3*scale);
                 }
             }
-            if (Tag is Color)
-            {
-                float size = 11*scale, x = 10*scale, y = (Height-size)/2;
-                using (Brush dot = new SolidBrush((Color)Tag)) g.FillEllipse(dot,x,y,size,size);
-                textBounds.X += (int)(x+size+3*scale); textBounds.Width -= textBounds.X; flags |= TextFormatFlags.Left;
-            }
-            else if (Glyph >= 0 && ShowGlyph)
+            if (Glyph >= 0 && ShowGlyph)
             {
                 GraphicsState saved = g.Save();
                 g.TranslateTransform(13 * scale, (Height - 18 * scale) / 2f); g.ScaleTransform(scale,scale);

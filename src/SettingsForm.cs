@@ -80,6 +80,7 @@ namespace VRMogger
         internal Action<string,DisplayMode> TestRequested;
         private ComboBox previewGame;
         private Button colorPicker, tourNext;
+        private AccentPalette accentPalette;
         private Label tourText;
         private TableLayoutPanel tourRow;
         private CheckBox downloadArt;
@@ -242,7 +243,7 @@ namespace VRMogger
             foreach (Control child in group.Controls)
             {
                 Control field = child;
-                if (field.TabStop) field.GotFocus += delegate {
+                if (field.TabStop || field is AccentSwatch) field.GotFocus += delegate {
                     if (!page.Visible || !page.VerticalScroll.Visible) return;
                     Rectangle bounds = page.RectangleToClient(field.RectangleToScreen(field.ClientRectangle));
                     int delta = bounds.Top < 0 ? bounds.Top : Math.Max(0,bounds.Bottom - page.ClientSize.Height);
@@ -285,6 +286,7 @@ namespace VRMogger
                     links.ResumeLayout(true); rail.ResumeLayout(true); workspace.ResumeLayout(true);
                 }
                 bool paired = ClientSize.Width - (compact ? 0 : rail.Width) >= Pixels(735);
+                if (accentPalette != null) accentPalette.SetColumns(paired ? 8 : 4);
                 if (pairedFields != paired)
                 {
                     pairedFields = paired;
@@ -555,23 +557,14 @@ namespace VRMogger
         private TableLayoutPanel AppearancePage()
         {
             TableLayoutPanel page = Stack(), palette = Card(), images = Card();
-            colorPicker = ActionButton("", delegate {
+            colorPicker = ActionButton("Custom color…", delegate {
                 using (ColorDialog dialog = new ColorDialog { FullOpen = true, Color = AccentColor })
                     if (dialog.ShowDialog(this) == DialogResult.OK) SetAccent(dialog.Color);
             });
             colorPicker.Name = "ChooseAccent"; colorPicker.AccessibleName = "Choose any accent color";
             Push(palette, Line(LabelFor("Accent color", true), colorPicker), 10);
-            FlowLayoutPanel colors = Flow();
-            string[] names = { "Mint", "Ice", "Orchid", "Coral" };
-            int[] values = { 0x91efca, 0x7dcbff, 0xc59aff, 0xff9584 };
-            for (int i = 0; i < names.Length; i++)
-            {
-                Color color = Color.FromArgb(unchecked((int)0xff000000) | values[i]);
-                Button swatch = ActionButton(names[i], delegate { SetAccent(color); });
-                swatch.Tag = color; swatch.Padding = new Padding(22,3,8,3); swatch.Name = "Accent" + names[i]; swatch.Margin = new Padding(0,0,6,0);
-                colors.Controls.Add(swatch);
-            }
-            Push(palette, colors, 0); Push(page, palette, 10);
+            accentPalette = new AccentPalette(tips,SetAccent);
+            Push(palette,accentPalette,0); Push(page,palette,10);
             TableLayoutPanel visuals = Card();
             profileBox = Choice("Visual profile"); profileBox.Width = 138;
             profileBox.Items.AddRange(new object[] { "Low", "Balanced", "High", "Custom" }); profileBox.SelectedIndex = (int)draft.Visuals;
@@ -634,7 +627,11 @@ namespace VRMogger
         }
 
         private void SetAccent(Color color)
-        { MarkEdited(); draft.AccentRgb = color.ToArgb() & 0xffffff; ApplyTheme(); }
+        {
+            int rgb = color.ToArgb() & 0xffffff;
+            if (draft.AccentRgb == rgb) return;
+            MarkEdited(); draft.AccentRgb = rgb; ApplyTheme();
+        }
         private void OfferWelcome()
         {
             if (IsDisposed || !Visible) return;
@@ -793,7 +790,9 @@ namespace VRMogger
             ((ThemePill)theme).Light = draft.LightTheme;
             theme.AccessibleName = draft.LightTheme ? "Switch to dark theme" : "Switch to light theme";
             tips.SetToolTip(theme,theme.AccessibleName); theme.Invalidate();
-            colorPicker.Text = "#" + draft.AccentRgb.ToString("X6") + "   Choose…";
+            colorPicker.AccessibleDescription = "Current accent #" + draft.AccentRgb.ToString("X6");
+            tips.SetToolTip(colorPicker,colorPicker.AccessibleDescription);
+            accentPalette.ShowColor(AccentColor);
             preview.SetAccent(AccentColor);
             PaintControls(this, Tone(0x000000, 0xf8f9fa));
             if (status != null) status.Display(automation,draft.LightTheme);
@@ -818,12 +817,10 @@ namespace VRMogger
             Button btn = ctl as Button;
             if (btn != null)
             {
-                btn.BackColor = role == "primary" || btn == colorPicker ? AccentColor : Tone(0x242629, 0xeff0f3);
-                btn.ForeColor = role == "primary" || btn == colorPicker ? Accent.Ink(AccentColor) : ctl.ForeColor;
+                btn.BackColor = role == "primary" ? AccentColor : Tone(0x242629, 0xeff0f3);
+                btn.ForeColor = role == "primary" ? Accent.Ink(AccentColor) : ctl.ForeColor;
                 btn.FlatAppearance.BorderColor = Tone(0x36393d, 0xd4d7dc);
                 btn.FlatAppearance.BorderSize = role == "primary" ? 0 : 1;
-                if (btn.Tag is Color && ((Color)btn.Tag).ToArgb() == AccentColor.ToArgb())
-                    btn.FlatAppearance.BorderColor = Accent.Mix(btn.BackColor,AccentColor,.6);
             }
             StudioSwitch toggle = ctl as StudioSwitch;
             if (toggle != null) { toggle.AccentColor = AccentColor; toggle.Invalidate(); }

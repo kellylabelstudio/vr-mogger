@@ -1,4 +1,4 @@
-VR MOGGER 1.7.0-beta.1
+VR MOGGER 1.7.0-beta.2
 Kelly Label Studio x MK2XX2
 
 1. Installed copy: run the new Setup EXE and click Update. Leave setup
@@ -15,8 +15,10 @@ Kelly Label Studio x MK2XX2
    Test this mode tries it on the selected monitor. Keep on desktop
    accepts it. Revert or wait ten seconds to restore your prior mode.
    In Games, try individual overrides with Test game mode.
-5. The sun/moon button changes theme. In Appearance, set your accent
-   and visual profile. Low skips game art and motion, Balanced is the
+5. The sun/moon button changes theme. In Appearance, pick one of 16
+   accent swatches or open Custom color. Tab to the swatches and use
+   the arrow keys to select a preset. Choose a visual profile below.
+   Low skips game art and motion, Balanced is the
    default, and High makes on-demand motion smoother.
    Custom lets you mix artwork, transitions, flyby and smoothness.
    Save keeps the current page visible. Launching the EXE opens the
