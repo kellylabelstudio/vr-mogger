@@ -54,7 +54,11 @@ try {
 
         Add-Type -Name VRMoggerSmokeWindow -Namespace Testing -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("user32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
-public static extern System.IntPtr FindWindow(string className, string caption);
+private static extern System.IntPtr FindWindow(string className, string caption);
+public static System.IntPtr FindUpdateEndpoint() {
+    // Pass a native NULL class filter. PowerShell converts $null to an empty string for a string argument.
+    return FindWindow(null, "VRMogger.UpdateEndpoint.1");
+}
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern System.IntPtr SendMessageTimeout(System.IntPtr hwnd, uint message, System.IntPtr wp, System.IntPtr lp, uint flags, uint ms, out System.IntPtr result);
 '@
@@ -62,14 +66,25 @@ public static extern System.IntPtr SendMessageTimeout(System.IntPtr hwnd, uint m
         try {
             $ready = [IntPtr]::Zero
             $clock = [Diagnostics.Stopwatch]::StartNew()
-            while ($clock.Elapsed.TotalSeconds -lt 15 -and $ready.ToInt64() -ne 1) {
-                $hwnd = [Testing.VRMoggerSmokeWindow]::FindWindow($null, 'VRMogger.UpdateEndpoint.1')
+            while ($clock.Elapsed.TotalSeconds -lt 15 -and -not $old.HasExited -and $ready.ToInt64() -ne 1) {
+                $hwnd = [Testing.VRMoggerSmokeWindow]::FindUpdateEndpoint()
                 if ($hwnd -ne [IntPtr]::Zero) {
                     $null = [Testing.VRMoggerSmokeWindow]::SendMessageTimeout($hwnd,0x8053,[IntPtr]::Zero,[IntPtr]::Zero,2,500,[ref]$ready)
                 }
                 Start-Sleep -Milliseconds 100
             }
-            if ($ready.ToInt64() -ne 1 -or $old.HasExited) { throw 'Installed app did not acknowledge its idle state.' }
+            if ($old.HasExited) { throw "Installed app exited with code $($old.ExitCode) before the idle handshake." }
+            if ($ready.ToInt64() -ne 1) {
+                $old.Refresh()
+                $details = $old.MainWindowTitle
+                if ($old.MainWindowHandle -ne [IntPtr]::Zero) {
+                    Add-Type -AssemblyName UIAutomationClient
+                    $window = [System.Windows.Automation.AutomationElement]::FromHandle($old.MainWindowHandle)
+                    $labels = $window.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
+                    $details = ($labels | ForEach-Object { $_.Current.Name }) -join ' '
+                }
+                throw "Installed app did not acknowledge idle. Endpoint $hwnd, response $ready, window '$details'."
+            }
             $upgrade = Start-Process $setupPath -ArgumentList '/S' -Wait -PassThru
             if ($upgrade.ExitCode -ne 0 -or -not $old.WaitForExit(5000)) { throw 'Graceful in-place upgrade failed.' }
         }
