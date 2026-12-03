@@ -1,9 +1,12 @@
-VR MOGGER 1.1.0-beta.1
+VR MOGGER 1.2.0-beta.1
 Kelly Label Studio x MK2XX2
 
 1. Exit any older VR Mogger from its tray menu first.
 2. Run VRMogger.exe. No administrator rights are needed.
-3. Choose the monitor, add your games, pick Mog Mode, and Save.
+3. In Display, pick your monitor and default Mog Mode. Compare desktop
+   previews the change. Flyby sends a tiny headset across the landscape.
+4. In Games, add executables and optionally choose a mode for each game.
+5. In Preferences, choose your restore delay, then click Save changes.
 
 The app changes only the selected Windows desktop monitor. It does not
 change headset resolution and does not guarantee higher VR FPS.

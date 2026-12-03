@@ -115,13 +115,67 @@ internal static class SessionTests
         Test("A repaired recovery file can unblock restoration", delegate { Fixture f = new Fixture(); f.Enter(); SessionController restarted = new SessionController(f.Displays, f.Recovery); f.Recovery.FailLoad = true; try { restarted.LoadRecovery(); } catch (IOException) { } f.Recovery.FailLoad = false; restarted.LoadRecovery(); string e; Assert(restarted.TryRestore(100, out e), e); Assert(!restarted.RecoveryNeedsAttention, "Successful recovery stayed blocked"); Equal(Desktop, f.Displays.Current["laptop"]); });
         Test("Failed recovery discard blocks automatic restoration", delegate { Fixture f = new Fixture(); f.Enter(); SessionController restarted = new SessionController(f.Displays, f.Recovery); restarted.LoadRecovery(); f.Recovery.FailClear = true; string e; Assert(!restarted.DiscardRecovery(out e), "Expected failed discard"); restarted.Tick(false, f.Settings, 40000); Equal(Game, f.Displays.Current["laptop"]); });
         Test("Failed cleanup cannot forget restoration", delegate { Fixture f = new Fixture(); f.Enter(); f.Recovery.FailClear = true; f.End(2000); Assert(f.Controller.HasSession, "Recovery should remain pending"); int writes = f.Displays.Writes.Count; f.Recovery.FailClear = false; f.Controller.Tick(false, f.Settings, 22000); Equal(writes, f.Displays.Writes.Count); Assert(!f.Controller.HasSession, "Cleanup retry failed"); });
+        Test("A named trigger uses its own mode until the session ends", delegate {
+            Fixture f = new Fixture();
+            DisplayMode custom = new DisplayMode(2560, 1440, 144);
+            f.Settings.GameOverrides["VRChat.exe"] = custom;
+            f.Controller.Tick("vrchat.exe", f.Settings, 0);
+            Equal(custom, f.Displays.Current["laptop"]);
+            f.Controller.Tick("Beat Saber.exe", f.Settings, 2000);
+            f.Controller.Tick((string)null, f.Settings, 4000);
+            f.Controller.Tick("Beat Saber.exe", f.Settings, 6000);
+            Equal(1, f.Displays.Writes.Count); Equal(custom, f.Displays.Current["laptop"]);
+            f.End(8000); Equal(Desktop, f.Displays.Current["laptop"]);
+            f.Controller.Tick("Beat Saber.exe", f.Settings, 20000); Equal(Game, f.Displays.Current["laptop"]);
+        });
+        Test("Named triggers respect list order and SteamVR gating", delegate {
+            Settings s = new Settings(); s.Triggers.Add("Beat Saber.exe"); s.Triggers.Add("VRChat.exe");
+            HashSet<string> running = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "VRCHAT", "Beat Saber" };
+            Equal("Beat Saber.exe", s.FindRunningTrigger(running)); s.SteamVROnly = true; Equal(null, s.FindRunningTrigger(running));
+            running.Add("vrcompositor"); Equal("Beat Saber.exe", s.FindRunningTrigger(running));
+            running.Remove("Beat Saber"); Equal("VRChat.exe", s.FindRunningTrigger(running));
+        });
+        Test("Manual entry uses default with overrides configured", delegate {
+            Fixture f = new Fixture(); f.Settings.GameOverrides["VRChat.exe"] = Desktop;
+            string error; Assert(f.Controller.TryEnter(f.Settings, true, 0, out error), error); Equal(Game, f.Displays.Current["laptop"]);
+        });
+        Test("An active session retains its original delay", delegate {
+            Fixture f = new Fixture(); f.Enter(); f.Settings.DelaySeconds = 0;
+            f.Controller.Tick(false, f.Settings, 5000); Assert(f.Controller.IsActive, "Restored too early");
+            f.Controller.Tick(false, f.Settings, 15000); Equal(Desktop, f.Displays.Current["laptop"]);
+        });
+        Test("Theme and named overrides persist independently of copied settings", delegate {
+            string folder = TempFolder();
+            try {
+                SettingsStore store = new SettingsStore(folder);
+                Settings s = new Settings { LightTheme = true };
+                s.Triggers.Add("VR=雪.exe"); s.Triggers.Add("Beat Saber.exe");
+                s.GameOverrides["VR=雪.exe"] = Desktop; s.Copy().GameOverrides.Clear(); store.Save(s);
+                Settings loaded = store.Load(); Assert(loaded.LightTheme, "Theme lost"); Equal(Desktop, loaded.ModeFor("vr=雪.exe"));
+                Equal(loaded.GameMode, loaded.ModeFor("Beat Saber.exe"));
+                loaded.Triggers.RemoveAt(0); store.Save(loaded); Equal(0, store.Load().GameOverrides.Count);
+            } finally { Directory.Delete(folder, true); }
+        });
         Test("Legacy settings migrate with deduplicated processes", LegacyConfig);
         Test("Settings and recovery round trip", StorageRoundTrip);
         Test("Invalid persisted settings are reported", InvalidConfig);
         Test("Recovery parse errors are reported", InvalidRecovery);
         Test("Unicode Win32 struct sizes", delegate { Equal(220, NativeDisplayService.DevModeSize); Equal(840, NativeDisplayService.DisplayDeviceSize); });
-        Test("Read-only Windows display probe", delegate { NativeDisplayService d = new NativeDisplayService(); foreach (DisplayTarget t in d.GetDisplays()) { DisplayMode m; string e; Assert(d.TryGetCurrent(t.Id, out m, out e), e); Assert(d.GetModes(t.Id).Contains(m), "Current mode missing from supported list"); } });
+        if (Environment.OSVersion.Platform == PlatformID.Win32NT)
+            Test("Read-only Windows display probe", delegate { NativeDisplayService d = new NativeDisplayService(); foreach (DisplayTarget t in d.GetDisplays()) { DisplayMode m; string e; Assert(d.TryGetCurrent(t.Id, out m, out e), e); Assert(d.GetModes(t.Id).Contains(m), "Current mode missing from supported list"); } });
+        else Console.WriteLine("SKIP Read-only Windows display probe (requires Windows)");
         Test("Settings window layout and screenshot", UiScreenshot);
+        Test("Dashboard preview, quick-add, override, theme and save", DashboardEdits);
+        Test("Dashboard cancel leaves saved settings untouched", DashboardCancel);
+        Test("Disconnected display disables Save and Compare", delegate {
+            Fixture f = new Fixture(); f.Displays.Current.Remove("laptop");
+            using (SettingsForm form = new SettingsForm(f.Settings, f.Displays, delegate(Settings value) { return null; }, SystemIcons.Application))
+            {
+                form.Show(); Application.DoEvents();
+                Assert(!ButtonNamed(form, "Save").Enabled && !ButtonNamed(form, "CompareMode").Enabled, "Missing monitor was editable");
+                Equal(0, f.Displays.Writes.Count); form.Close();
+            }
+        });
         Console.WriteLine("\n" + passed + " passed; " + failed + " failed.");
         return failed == 0 ? 0 : 1;
     }
@@ -162,10 +216,63 @@ internal static class SessionTests
             Console.WriteLine("Settings dimensions: " + form.Width + " x " + form.Height + "; client " + form.ClientSize + "; content " + form.Controls[0].Size);
             string output = Environment.GetEnvironmentVariable("VRMOGGER_TEST_OUTPUT") ?? Path.GetDirectoryName(Application.ExecutablePath);
             Directory.CreateDirectory(output);
-            using (Bitmap bitmap = new Bitmap(form.Width, form.Height)) { form.DrawToBitmap(bitmap, new Rectangle(0, 0, bitmap.Width, bitmap.Height)); bitmap.Save(Path.Combine(output, "settings-preview.png"), System.Drawing.Imaging.ImageFormat.Png); }
+            SavePreview(form, output, "settings-preview.png");
             Assert(form.Width >= 600 && form.Height > 400, "Unexpectedly small settings window");
             CheckControls(form, form);
+            foreach (string page in new[] { "Games", "Preferences" })
+            {
+                ButtonNamed(form, "Page" + page).PerformClick(); Application.DoEvents();
+                CheckControls(form, form);
+                SavePreview(form, output, page.ToLowerInvariant() + "-preview.png");
+            }
             form.Close();
+        }
+    }
+    private static void SavePreview(Form form, string output, string file)
+    {
+        Control surface = form.Controls[0];
+        using (Bitmap bitmap = new Bitmap(surface.Width, surface.Height))
+        {
+            if (Environment.OSVersion.Platform == PlatformID.Win32NT)
+                surface.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
+            else
+            {
+                // Mono DrawToBitmap traverses hidden pages with zero-sized child controls.
+                using (Graphics g = Graphics.FromImage(bitmap))
+                    g.CopyFromScreen(surface.PointToScreen(Point.Empty), Point.Empty, bitmap.Size);
+            }
+            bitmap.Save(Path.Combine(output, file), System.Drawing.Imaging.ImageFormat.Png);
+        }
+    }
+    private static Button ButtonNamed(Form form, string name) { return (Button)form.Controls.Find(name, true)[0]; }
+    private static void DashboardEdits()
+    {
+        Fixture f = new Fixture(); Settings saved = null;
+        using (SettingsForm form = new SettingsForm(f.Settings, f.Displays, delegate(Settings value) { saved = value; return null; }, SystemIcons.Application))
+        {
+            form.Show(); Application.DoEvents();
+            Button compare = ButtonNamed(form, "CompareMode"); compare.PerformClick();
+            Assert(compare.Text.Contains("Mog Mode"), "Desktop comparison was not shown");
+            ButtonNamed(form, "Flyby").PerformClick(); ButtonNamed(form, "Theme").PerformClick();
+            ButtonNamed(form, "PageGames").PerformClick(); ButtonNamed(form, "AddVRChat").PerformClick();
+            ButtonNamed(form, "AddVRChat").PerformClick(); ButtonNamed(form, "AddBeatSaber").PerformClick();
+            ComboBox choice = (ComboBox)form.Controls.Find("Game override", true)[0]; choice.SelectedItem = Desktop;
+            ButtonNamed(form, "Save").PerformClick();
+            Assert(saved != null && saved.LightTheme, "Theme or save failed"); Equal(2, saved.Triggers.Count);
+            Equal(Game, saved.ModeFor("VRChat.exe")); Equal(Desktop, saved.ModeFor("Beat Saber.exe")); Equal(0, f.Displays.Writes.Count);
+        }
+    }
+    private static void DashboardCancel()
+    {
+        Fixture f = new Fixture(); f.Settings.Triggers.Add("VRChat.exe"); f.Settings.GameOverrides["VRChat.exe"] = Desktop;
+        bool saved = false;
+        using (SettingsForm form = new SettingsForm(f.Settings, f.Displays, delegate(Settings value) { saved = true; return null; }, SystemIcons.Application))
+        {
+            form.Show(); Application.DoEvents(); ButtonNamed(form, "Theme").PerformClick();
+            ButtonNamed(form, "PageGames").PerformClick(); ButtonNamed(form, "Remove").PerformClick();
+            ((Button)form.CancelButton).PerformClick();
+            Assert(!saved && !f.Settings.LightTheme, "Cancel committed edits"); Equal(1, f.Settings.Triggers.Count);
+            Equal(Desktop, f.Settings.ModeFor("VRChat.exe")); Equal(0, f.Displays.Writes.Count);
         }
     }
     private static void CheckControls(Control root, Form form)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0-beta.1
+
+- Organize the native dashboard into Display, Games, and Preferences, with persistent dark and light themes.
+- Compare a driver-reported desktop mode with the selected Mog Mode in a read-only wireframe preview, including a pixel count comparison and a headset flyby.
+- Assign optional per-game modes and add VRChat or Beat Saber with one click. Keep the entering mode through overlapping games and capture the restore delay at session start.
+- Read existing configurations and keep manual switching on the default mode.
+
 ## 1.1.0-beta.1
 
 - Choose one connected desktop monitor; retain its identity and never substitute another display if it disconnects.

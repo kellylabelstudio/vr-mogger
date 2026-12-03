@@ -63,12 +63,19 @@ namespace VRMogger
                     string name = Settings.NormalizeProcess(raw);
                     if (!settings.Triggers.Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase))) settings.Triggers.Add(name);
                 }
+            settings.LightTheme = ReadBool(v, "LightTheme", false);
+            foreach (string trigger in settings.Triggers)
+            {
+                string savedMode;
+                if (v.TryGetValue(OverrideKey(trigger), out savedMode))
+                    settings.GameOverrides.Add(trigger, DisplayMode.Parse(savedMode));
+            }
             return settings;
         }
         public void Save(Settings settings)
         {
             if (settings.DelaySeconds < 0 || settings.DelaySeconds > 300) throw new ArgumentException("Restore delay must be 0 to 300 seconds.");
-            StringBuilder b = new StringBuilder("Version=2\n");
+            StringBuilder b = new StringBuilder("Version=3\n");
             b.AppendLine("DisplayId64=" + AtomicFile.Encode(settings.DisplayId));
             WriteMode(b, "Mog", settings.GameMode); WriteMode(b, "Desk", settings.DesktopMode);
             b.AppendLine("RestoreCapturedMode=" + settings.RestoreCapturedMode);
@@ -81,8 +88,17 @@ namespace VRMogger
             foreach (string raw in settings.Triggers)
             { string name = Settings.NormalizeProcess(raw); if (!triggers.Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase))) triggers.Add(name); }
             b.AppendLine("Triggers=" + string.Join("|", triggers.ToArray()));
+            b.AppendLine("LightTheme=" + settings.LightTheme);
+            foreach (string trigger in triggers)
+            {
+                DisplayMode mode;
+                if (settings.GameOverrides.TryGetValue(trigger, out mode)) b.AppendLine(OverrideKey(trigger) + "=" + mode.Serialize());
+            }
             AtomicFile.Write(ConfigPath, b.ToString());
         }
+        private static string OverrideKey(string name)
+        { return "GameMode." + BitConverter.ToString(Encoding.UTF8.GetBytes(name.ToUpperInvariant())).Replace("-", ""); }
+
         private static int ReadInt(Dictionary<string, string> v, string key, int fallback)
         {
             string text; int value;

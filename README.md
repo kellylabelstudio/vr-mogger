@@ -6,7 +6,7 @@ A Windows tray app that changes one selected desktop display's resolution and re
 
 ## Beta status
 
-Version **1.1.0-beta.1** adds monitor selection and restoration safeguards to the original prototype. This is a beta: automated tests and Windows builds do not replace testing with real monitors, SteamVR, and games. No FPS improvement or fixed memory footprint is promised. The desktop display is separate from the headset's render resolution.
+Version **1.2.0-beta.1** adds the Display studio, per-game modes, and a saved light/dark theme. This is a beta: automated tests and Windows builds do not replace testing with real monitors, SteamVR, and games. No FPS improvement or fixed memory footprint is promised. The desktop display is separate from the headset's render resolution.
 
 ## Use it
 
@@ -14,14 +14,16 @@ Version **1.1.0-beta.1** adds monitor selection and restoration safeguards to th
 2. Install the setup package, or extract the portable ZIP and run `VRMogger.exe`.
 3. Choose the monitor to change. Other displays are left alone.
 4. Add executable names such as `VRChat.exe` or `Beat Saber.exe`, or browse to a program.
-5. Choose a supported **Mog Mode**. Leave **Restore the mode captured before gaming** enabled unless you want a custom desktop preset.
+5. Choose a supported **Mog Mode**. Under **Preferences**, leave **Restore the mode captured before gaming** enabled unless you want a custom desktop preset.
 6. Save. The app runs near the Windows clock. Launch a listed game, then close all listed games to start the restoration countdown.
 
 Use **Only trigger when SteamVR is running** if you want to avoid triggering for desktop-mode VRChat while SteamVR is closed. This checks SteamVR processes; it does not detect whether a headset is worn or which runtime a game actually uses.
 
 **Ctrl+Alt+F9** toggles manual Mog Mode and desktop restoration. Manual Mog Mode stays active until restored. Manually restoring while games are running suppresses automatic switching until they all close. The tray also provides **Pause automation**, **Switch**, **Restore**, and **Settings**.
 
-All trigger programs share one Mog Mode in this beta. Settings changed during a session apply to the next session; the current restoration target remains pinned to the display and mode captured when that session began.
+In **Games**, use **+ VRChat**, **+ Beat Saber**, or add another executable. Select a game to give it its own supported display mode. Games set to **Use default Mog Mode** follow the Display page, as does the manual hotkey. If multiple games start in the same poll, the first matching entry in your list wins. That mode stays active through overlapping games and the restore delay. The next session picks a mode again.
+
+**Compare desktop** flips the preview between the current Windows mode and your draft default. Its percentage compares desktop pixels per frame. **Flyby** sends a miniature headset over the wireframe terrain. Both actions run entirely inside the preview. Switch themes in the upper right and choose **Save changes** to keep your preference.
 
 ## Requirements and installation
 

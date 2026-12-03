@@ -55,6 +55,7 @@ namespace VRMogger
         private HotkeyWindow hotkey;
         private Settings settings;
         private ToolStripMenuItem statusItem, enterItem, restoreItem, pauseItem, recoveryItem;
+        private SettingsForm dashboard;
         private bool settingsOpen, closing, ending, setupNeeded;
         private string invalidConfigBackup, lastError;
         private long lastErrorAt;
@@ -108,7 +109,7 @@ namespace VRMogger
             recoveryItem = new ToolStripMenuItem("Resolve saved recovery...", null, delegate { RecoverOnStartup(); }); menu.Items.Add(recoveryItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("About", null, delegate {
-                MessageBox.Show("VR Mogger 1.1.0-beta.1\nKelly Label Studio x MK2XX2\n\nOpen source under the MIT license.\nNo accounts, telemetry, or runtime downloads.\n\nCtrl+Alt+F9: switch / restore\n\nA lower desktop mode does not guarantee higher VR FPS.", "About VR Mogger", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("VR Mogger 1.2.0-beta.1\nKelly Label Studio x MK2XX2\n\nOpen source under the MIT license.\nNo accounts, telemetry, or runtime downloads.\n\nCtrl+Alt+F9: switch / restore\n\nA lower desktop mode does not guarantee higher VR FPS.", "About VR Mogger", MessageBoxButtons.OK, MessageBoxIcon.Information);
             });
             menu.Items.Add("Exit", null, delegate { ExitSafely(); });
             tray = new NotifyIcon { Icon = icon, Visible = true, Text = "VR Mogger", ContextMenuStrip = menu };
@@ -138,7 +139,7 @@ namespace VRMogger
             UpdateStatus();
         }
 
-        private bool AnyTriggerRunning()
+        private string RunningTrigger()
         {
             HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             Process[] processes = Process.GetProcesses();
@@ -149,16 +150,17 @@ namespace VRMogger
                     catch (InvalidOperationException) { /* Process exited during enumeration. */ }
                     catch (System.ComponentModel.Win32Exception) { /* An inaccessible system process cannot be a normal user game. */ }
                 }
-            bool matched = false;
-            foreach (string name in settings.Triggers)
-                if (names.Contains(Path.GetFileNameWithoutExtension(name))) { matched = true; break; }
-            return matched && (!settings.SteamVROnly || names.Contains("vrserver") || names.Contains("vrcompositor"));
+            return settings.FindRunningTrigger(names);
         }
 
         private void Poll()
         {
             if (closing || ending) return;
-            try { bool any = settings.Triggers.Count > 0 && (!controller.IsPaused || controller.HasSession) && AnyTriggerRunning(); lock (controller) controller.Tick(any, settings, clock.ElapsedMilliseconds); }
+            try
+            {
+                string trigger = settings.Triggers.Count > 0 && (!controller.IsPaused || controller.HasSession) ? RunningTrigger() : null;
+                lock (controller) controller.Tick(trigger, settings, clock.ElapsedMilliseconds);
+            }
             catch (Exception ex) { Report("Could not check the current session. " + ex.Message); }
             UpdateStatus();
         }
@@ -215,8 +217,15 @@ namespace VRMogger
         {
             if (settingsOpen || closing || ending) return;
             settingsOpen = true;
-            try { using (SettingsForm form = new SettingsForm(settings, displays, SaveSettings, icon)) form.ShowDialog(); }
-            finally { settingsOpen = false; }
+            try
+            {
+                using (dashboard = new SettingsForm(settings, displays, SaveSettings, icon))
+                {
+                    UpdateStatus();
+                    dashboard.ShowDialog();
+                }
+            }
+            finally { dashboard = null; settingsOpen = false; }
             UpdateStatus();
         }
         private void Report(string message)
@@ -231,6 +240,8 @@ namespace VRMogger
         {
             if (tray == null || closing || ending) return;
             string status = controller.Status;
+            if (dashboard != null && !dashboard.IsDisposed)
+                dashboard.SetStatus(setupNeeded ? "Setup required" : status);
             statusItem.Text = status;
             tray.Text = ("VR Mogger - " + status).Substring(0, Math.Min(63, ("VR Mogger - " + status).Length));
             enterItem.Enabled = !controller.HasSession && !controller.RecoveryNeedsAttention && !setupNeeded;

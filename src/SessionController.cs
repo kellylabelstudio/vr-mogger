@@ -14,6 +14,7 @@ namespace VRMogger
         private bool suppressUntilClosed;
         private bool triggerRunning;
         private long? restoreDue;
+        private int sessionDelaySeconds;
         private long retryAt;
         private bool recoveryBlocked;
         public const long RetryMilliseconds = 10000;
@@ -57,6 +58,16 @@ namespace VRMogger
 
         public void Tick(bool anyTrigger, Settings settings, long now)
         {
+            Tick(anyTrigger, settings.GameMode, settings, now);
+        }
+
+        public void Tick(string trigger, Settings settings, long now)
+        {
+            Tick(trigger != null, settings.ModeFor(trigger), settings, now);
+        }
+
+        private void Tick(bool anyTrigger, DisplayMode gameMode, Settings settings, long now)
+        {
             triggerRunning = anyTrigger;
             if (!anyTrigger) suppressUntilClosed = false;
             if (recoveryBlocked) return;
@@ -69,16 +80,19 @@ namespace VRMogger
                 }
                 if (manualHold) return;
                 if (anyTrigger && !paused && !suppressUntilClosed) { restoreDue = null; return; }
-                if (!restoreDue.HasValue) { restoreDue = now + settings.DelaySeconds * 1000L; Notify(); }
+                if (!restoreDue.HasValue) { restoreDue = now + sessionDelaySeconds * 1000L; Notify(); }
                 if (now >= restoreDue.Value)
                 { string error; if (!TryRestore(now, out error)) Report(error); }
                 return;
             }
             if (anyTrigger && !paused && !suppressUntilClosed && now >= retryAt)
-            { string error; if (!TryEnter(settings, false, now, out error)) Report(error); }
+            { string error; if (!TryEnter(settings, gameMode, false, now, out error)) Report(error); }
         }
 
         public bool TryEnter(Settings settings, bool manual, long now, out string error)
+        { return TryEnter(settings, settings.GameMode, manual, now, out error); }
+
+        private bool TryEnter(Settings settings, DisplayMode gameMode, bool manual, long now, out string error)
         {
             error = null;
             if (recoveryBlocked) { error = "Resolve the saved recovery record before changing displays."; return false; }
@@ -95,7 +109,7 @@ namespace VRMogger
             try { recovery.Save(pending); }
             catch (Exception ex) { error = "No display settings changed: could not save recovery data. " + ex.Message; retryAt = now + RetryMilliseconds; return false; }
             record = pending;
-            if (!displays.TryApply(settings.DisplayId, settings.GameMode, out error))
+            if (!displays.TryApply(settings.DisplayId, gameMode, out error))
             {
                 string applyError = error;
                 // Applying may have partly changed a driver. Restore the captured mode, not a custom preset.
@@ -106,6 +120,7 @@ namespace VRMogger
                 error = applyError + (restored ? "" : "\n" + restoreError);
                 return false;
             }
+            sessionDelaySeconds = settings.DelaySeconds;
             active = true; manualHold = manual; restoreDue = null; retryAt = 0;
             Notify();
             return true;

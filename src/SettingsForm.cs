@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Windows.Forms;
 
@@ -8,131 +9,284 @@ namespace VRMogger
 {
     public sealed class SettingsForm : Form
     {
-        private readonly Settings original;
+        private readonly Settings draft;
         private readonly IDisplayService displays;
         private readonly Func<Settings, string> save;
-        private ComboBox monitorBox, gameBox, desktopBox;
+        private readonly Font headingFont = new Font("Segoe UI", 21, FontStyle.Bold);
+        private readonly Font brandFont = new Font("Segoe UI", 18, FontStyle.Bold);
+        private readonly Font strongFont = new Font("Segoe UI", 10, FontStyle.Bold);
+        private readonly Font smallFont = new Font("Segoe UI", 9);
+        private readonly string[] navNames = { "Display", "Games", "Preferences" };
+        private readonly string[] titles = { "Display studio", "Game library", "Preferences" };
+        private readonly string[] subtitles = { "Choose the monitor and default mode for your games.",
+            "Choose which games start a display session.", "Set how your desktop returns after a session." };
+        private readonly Button[] nav = new Button[3];
+        private readonly Panel[] pages = new Panel[3];
+        private Label title, subtitle, monitorStatus, status, overrideHint;
+        private Button theme, saveButton, remove;
+        private ComboBox monitorBox, gameBox, desktopBox, overrideBox;
+        private CheckBox captured, steamOnly, autostart, startMinimized, logging;
         private ListBox triggers;
         private TextBox processInput;
         private NumericUpDown delay;
-        private CheckBox captured, steamOnly, autostart, startMinimized, logging;
-        private Label monitorStatus;
-        private Button saveButton;
-        private bool updating;
+        private ModePreview preview;
+        private DisplayMode current;
+        private bool loadingMonitors, loadingOverride;
+        private int section;
 
         public SettingsForm(Settings settings, IDisplayService service, Func<Settings, string> onSave, Icon icon)
         {
-            original = settings.Copy(); displays = service; save = onSave;
-            Text = "VR Mogger - Settings"; Icon = icon;
-            Font = new Font("Segoe UI", 9F);
+            draft = settings.Copy(); displays = service; save = onSave;
+            Text = "VR Mogger"; Icon = icon; Font = new Font("Segoe UI", 10);
             AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false; MinimizeBox = false; StartPosition = FormStartPosition.CenterScreen;
-            AutoSize = false; AutoScroll = true; ClientSize = new Size(780, 640);
-            BuildUi(); RefreshMonitors();
+            StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(870, 600);
+            MinimumSize = new Size(640, 430);
+            BuildUi();
+            RefreshMonitors();
+            ShowSection(0);
         }
 
-        private static TableLayoutPanel Table(int columns)
+        private static TableLayoutPanel Stack()
         {
-            TableLayoutPanel t = new TableLayoutPanel { ColumnCount = columns, AutoSize = true, Dock = DockStyle.Top, GrowStyle = TableLayoutPanelGrowStyle.AddRows, Padding = new Padding(6) };
-            for (int i = 0; i < columns; i++) t.ColumnStyles.Add(new ColumnStyle(i == 0 && columns > 1 ? SizeType.AutoSize : SizeType.Percent, 100F));
-            return t;
+            TableLayoutPanel panel = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Top, ColumnCount = 1, Margin = Padding.Empty };
+            panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            return panel;
         }
-        private static ComboBox ModeBox()
-        { return new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, IntegralHeight = false, DropDownHeight = 260 }; }
-        private static Label TextLabel(string text)
-        { return new Label { Text = text, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 7, 9, 7) }; }
-        private static GroupBox Group(string text, Control child)
+        private static void Push(TableLayoutPanel stack, Control control, int bottom)
         {
-            GroupBox group = new GroupBox { Text = text, AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(8), Margin = new Padding(0, 4, 0, 6) };
-            group.Controls.Add(child); return group;
+            int row = stack.RowCount++;
+            stack.RowStyles.Add(new RowStyle(SizeType.AutoSize)); control.Dock = DockStyle.Top;
+            control.Margin = new Padding(0, 0, 0, bottom); stack.Controls.Add(control, 0, row);
         }
-        private static void Row(TableLayoutPanel table, string label, Control control)
-        { int row = table.RowCount++; table.Controls.Add(TextLabel(label), 0, row); table.Controls.Add(control, 1, row); }
+        private static TableLayoutPanel Line(Control fill, Control trailing)
+        {
+            TableLayoutPanel line = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, RowCount = 1, Dock = DockStyle.Top, Margin = Padding.Empty };
+            line.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            line.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            fill.Anchor = AnchorStyles.Left | AnchorStyles.Right; fill.Margin = Padding.Empty;
+            trailing.Anchor = AnchorStyles.Right; trailing.Margin = new Padding(10, 0, 0, 0);
+            line.Controls.Add(fill, 0, 0); line.Controls.Add(trailing, 1, 0); return line;
+        }
+        private Label LabelFor(string text, bool strong)
+        { return new Label { Text = text, AutoSize = true, Font = strong ? strongFont : smallFont, Tag = strong ? "text" : "muted", Margin = Padding.Empty }; }
+        private Button ActionButton(string text, EventHandler click)
+        {
+            Button button = new Button { Text = text, AutoSize = true, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
+                Padding = new Padding(8, 3, 8, 3), Margin = Padding.Empty, UseVisualStyleBackColor = false };
+            if (click != null) button.Click += click;
+            return button;
+        }
+        private static ComboBox Choice(string name)
+        { return new ComboBox { Name = name, AccessibleName = name, DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat, IntegralHeight = false, DropDownHeight = 250, Dock = DockStyle.Top, Margin = Padding.Empty }; }
         private static CheckBox Check(string text, bool value)
-        { return new CheckBox { Text = text, Checked = value, AutoSize = true, Margin = new Padding(3, 5, 3, 5) }; }
+        { return new CheckBox { Text = text, Checked = value, AutoSize = true, MinimumSize = new Size(0, 25), UseVisualStyleBackColor = false }; }
 
         private void BuildUi()
         {
-            TableLayoutPanel main = Table(1); main.Width = 780; main.MinimumSize = new Size(740, 0); main.Padding = new Padding(16);
-            main.Controls.Add(new Label { Text = "VR MOGGER", AutoSize = true, Font = new Font("Segoe UI", 17F, FontStyle.Bold), Margin = new Padding(0, 0, 0, 2) });
-            main.Controls.Add(new Label { Text = "Switch your desktop display for the games you choose.", AutoSize = true, Margin = new Padding(0, 0, 0, 10) });
+            TableLayoutPanel shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+            shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 162)); shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); Controls.Add(shell);
+            Panel rail = new Panel { Tag = "rail", Dock = DockStyle.Fill, Padding = new Padding(12, 20, 12, 15), Margin = Padding.Empty };
+            shell.Controls.Add(rail, 0, 0);
+            TableLayoutPanel links = Stack();
+            Label brand = new Label { Text = "VR\nMOGGER", AutoSize = true, Font = brandFont, Padding = new Padding(8, 0, 0, 0), Tag = "brand" };
+            Push(links, brand, 32);
+            for (int i = 0; i < nav.Length; i++)
+            {
+                int index = i;
+                Button button = ActionButton(navNames[i], delegate { ShowSection(index); });
+                button.Name = "Page" + navNames[i]; button.TextAlign = ContentAlignment.MiddleLeft;
+                button.Padding = new Padding(10, 7, 4, 7); button.Font = strongFont;
+                nav[i] = button; Push(links, button, 5);
+            }
+            rail.Controls.Add(links);
+            Label credit = LabelFor("Kelly Label Studio\n× MK2XX2", false);
+            credit.Dock = DockStyle.Bottom; credit.Padding = new Padding(8, 0, 0, 0); rail.Controls.Add(credit);
 
-            TableLayoutPanel target = Table(2);
-            target.ColumnStyles[0] = new ColumnStyle(SizeType.Percent, 100F); target.ColumnStyles[1] = new ColumnStyle(SizeType.AutoSize);
-            monitorBox = ModeBox(); monitorBox.MinimumSize = new Size(430, 0);
-            Button refresh = new Button { Text = "Refresh", AutoSize = true };
-            refresh.Click += delegate { RefreshMonitors(); };
-            target.Controls.Add(monitorBox, 0, 0); target.Controls.Add(refresh, 1, 0);
-            monitorStatus = new Label { AutoSize = true, MaximumSize = new Size(530, 0), Margin = new Padding(3, 6, 3, 3) };
-            target.Controls.Add(monitorStatus, 0, 1); target.SetColumnSpan(monitorStatus, 2);
-            main.Controls.Add(Group("Monitor to change", target));
+            TableLayoutPanel workspace = Stack(); workspace.AutoSize = false; workspace.Dock = DockStyle.Fill;
+            workspace.Padding = new Padding(21, 15, 21, 12); workspace.RowCount = 3;
+            workspace.RowStyles.Add(new RowStyle(SizeType.AutoSize)); workspace.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            workspace.RowStyles.Add(new RowStyle(SizeType.AutoSize)); shell.Controls.Add(workspace, 1, 0);
+            TableLayoutPanel headings = Stack();
+            title = new Label { AutoSize = true, Font = headingFont };
+            subtitle = LabelFor("", false); Push(headings, title, 1); Push(headings, subtitle, 0);
+            theme = ActionButton("", delegate { draft.LightTheme = !draft.LightTheme; ApplyTheme(); }); theme.Name = "Theme";
+            TableLayoutPanel header = Line(headings, theme); header.Margin = new Padding(0, 0, 0, 15); workspace.Controls.Add(header, 0, 0);
+            Panel viewport = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty }; workspace.Controls.Add(viewport, 0, 1);
+            TableLayoutPanel[] contents = { DisplayPage(), GamesPage(), PreferencesPage() };
+            for (int i = 0; i < pages.Length; i++)
+            {
+                Panel page = new Panel { AutoScroll = true, Dock = DockStyle.Fill, Visible = false };
+                page.Controls.Add(contents[i]); pages[i] = page; viewport.Controls.Add(page);
+            }
+            status = LabelFor("Ready", false); status.AutoSize = false; status.Height = 36;
+            status.AutoEllipsis = true; status.TextAlign = ContentAlignment.MiddleLeft; status.AccessibleName = "Automation status";
+            FlowLayoutPanel actions = new FlowLayoutPanel { WrapContents = false, AutoSize = true, Margin = Padding.Empty };
+            Button cancel = ActionButton("Cancel", null); cancel.DialogResult = DialogResult.Cancel;
+            saveButton = ActionButton("Save changes", delegate { SaveAndClose(); }); saveButton.Tag = "primary"; saveButton.Name = "Save";
+            saveButton.Margin = new Padding(8, 0, 0, 0); actions.Controls.Add(cancel); actions.Controls.Add(saveButton);
+            TableLayoutPanel footer = Line(status, actions); footer.Margin = new Padding(0, 12, 0, 0);
+            workspace.Controls.Add(footer, 0, 2); AcceptButton = saveButton; CancelButton = cancel;
+        }
 
-            TableLayoutPanel programs = Table(2);
-            programs.ColumnStyles[0] = new ColumnStyle(SizeType.Percent, 100F); programs.ColumnStyles[1] = new ColumnStyle(SizeType.AutoSize);
-            triggers = new ListBox { Height = 90, Dock = DockStyle.Fill };
-            foreach (string name in original.Triggers) triggers.Items.Add(name);
-            programs.Controls.Add(triggers, 0, 0);
-            FlowLayoutPanel tools = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Top };
-            Button browse = new Button { Text = "Browse...", AutoSize = true };
-            browse.Click += delegate {
+        private TableLayoutPanel Card()
+        {
+            TableLayoutPanel panel = Stack();
+            panel.Tag = "card"; panel.Padding = new Padding(15, 11, 15, 11);
+            panel.Paint += delegate(object sender, PaintEventArgs e) { RoundCorners(panel, e.Graphics); };
+            return panel;
+        }
+        internal static void RoundCorners(Control control, Graphics g)
+        {
+            if (control.Parent == null || control.Width < 20 || control.Height < 20) return;
+            float d = 16 * g.DpiX / 96f;
+            using (GraphicsPath mask = new GraphicsPath(FillMode.Alternate))
+            using (Brush outside = new SolidBrush(control.Parent.BackColor))
+            {
+                mask.AddRectangle(control.ClientRectangle);
+                mask.StartFigure();
+                mask.AddArc(0, 0, d, d, 180, 90);
+                mask.AddArc(control.Width - d, 0, d, d, 270, 90);
+                mask.AddArc(control.Width - d, control.Height - d, d, d, 0, 90);
+                mask.AddArc(0, control.Height - d, d, d, 90, 90);
+                mask.CloseFigure(); g.SmoothingMode = SmoothingMode.AntiAlias; g.FillPath(outside, mask);
+            }
+        }
+
+        private TableLayoutPanel DisplayPage()
+        {
+            TableLayoutPanel page = Stack();
+            preview = new ModePreview(); Push(page, preview, 12);
+            TableLayoutPanel display = Card();
+            monitorBox = Choice("Target monitor");
+            Button refresh = ActionButton("Refresh", delegate { RefreshMonitors(); });
+            Push(display, LabelFor("Target monitor", true), 5);
+            Push(display, Line(monitorBox, refresh), 5);
+            monitorStatus = LabelFor("", false); Push(display, monitorStatus, 0); Push(page, display, 10);
+            TableLayoutPanel mode = Card(); Push(mode, LabelFor("Default Mog Mode", true), 6);
+            gameBox = Choice("Default Mog Mode"); Push(mode, gameBox, 0); Push(page, mode, 0);
+            monitorBox.SelectedIndexChanged += delegate { if (!loadingMonitors) LoadModes(); };
+            gameBox.SelectedIndexChanged += delegate { UpdatePreview(); UpdateOverrideHint(); };
+            return page;
+        }
+
+        private TableLayoutPanel GamesPage()
+        {
+            TableLayoutPanel page = Stack(), library = Card();
+            Push(library, LabelFor("Trigger programs", true), 6);
+            triggers = new ListBox { Name = "TriggerList", AccessibleName = "Trigger programs", Height = 82,
+                BorderStyle = BorderStyle.FixedSingle, IntegralHeight = false, HorizontalScrollbar = true };
+            foreach (string name in draft.Triggers) triggers.Items.Add(name);
+            Push(library, triggers, 6);
+            Push(library, LabelFor("Executable name", false), 4);
+            processInput = new TextBox { Name = "ProcessName", AccessibleName = "Executable name", BorderStyle = BorderStyle.FixedSingle };
+            processInput.KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; AddTrigger(processInput.Text); } };
+            Button add = ActionButton("Add name", delegate { AddTrigger(processInput.Text); });
+            Button browse = ActionButton("Browse…", delegate {
                 using (OpenFileDialog dialog = new OpenFileDialog { Filter = "Programs (*.exe)|*.exe", CheckFileExists = true })
                     if (dialog.ShowDialog(this) == DialogResult.OK) AddTrigger(Path.GetFileName(dialog.FileName));
+            });
+            remove = ActionButton("Remove", delegate { RemoveTrigger(); }); remove.Name = "Remove";
+            browse.Margin = new Padding(5, 0, 0, 0);
+            FlowLayoutPanel edits = Flow(); edits.WrapContents = false; edits.Controls.Add(add); edits.Controls.Add(browse);
+            Push(library, Line(processInput, edits), 8);
+            FlowLayoutPanel games = Flow();
+            Button vrchat = ActionButton("+ VRChat", delegate { AddTrigger("VRChat.exe"); }); vrchat.Name = "AddVRChat";
+            Button saber = ActionButton("+ Beat Saber", delegate { AddTrigger("Beat Saber.exe"); }); saber.Name = "AddBeatSaber";
+            saber.Margin = new Padding(5, 0, 0, 0);
+            games.Controls.Add(vrchat); games.Controls.Add(saber); Push(library, Line(games, remove), 0);
+            Push(page, library, 10);
+            TableLayoutPanel profile = Card(); Push(profile, LabelFor("Mode for selected game", true), 6);
+            overrideBox = Choice("Game override"); Push(profile, overrideBox, 5);
+            overrideHint = LabelFor("", false); Push(profile, overrideHint, 0); Push(page, profile, 10);
+            steamOnly = Check("Require SteamVR for automatic switching", draft.SteamVROnly); Push(page, steamOnly, 6);
+            triggers.SelectedIndexChanged += delegate { LoadOverride(); };
+            overrideBox.SelectedIndexChanged += delegate {
+                string selected = triggers.SelectedItem as string;
+                if (loadingOverride || selected == null) return;
+                DisplayMode mode = overrideBox.SelectedItem as DisplayMode;
+                if (mode == null) draft.GameOverrides.Remove(selected);
+                else draft.GameOverrides[selected] = mode;
+                UpdateOverrideHint();
             };
-            Button remove = new Button { Text = "Remove", AutoSize = true };
-            remove.Click += delegate { if (triggers.SelectedIndex >= 0) triggers.Items.RemoveAt(triggers.SelectedIndex); };
-            tools.Controls.Add(browse); tools.Controls.Add(remove); programs.Controls.Add(tools, 1, 0);
-            processInput = new TextBox { Dock = DockStyle.Fill };
-            Button add = new Button { Text = "Add name", AutoSize = true };
-            add.Click += delegate { AddTrigger(processInput.Text); };
-            processInput.KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { AddTrigger(processInput.Text); e.SuppressKeyPress = true; } };
-            programs.Controls.Add(processInput, 0, 1); programs.Controls.Add(add, 1, 1);
-            TableLayoutPanel body = Table(2); body.Padding = Padding.Empty;
-            body.ColumnStyles[0] = new ColumnStyle(SizeType.Percent, 50F); body.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, 50F);
-            GroupBox programGroup = Group("Trigger programs (.exe names)", programs); programGroup.Dock = DockStyle.Fill;
-            body.Controls.Add(programGroup, 0, 0);
-            main.Controls.Add(body);
-
-            TableLayoutPanel profiles = Table(2);
-            gameBox = ModeBox(); desktopBox = ModeBox();
-            Row(profiles, "Mog Mode", gameBox);
-            captured = Check("Restore the mode captured before gaming", original.RestoreCapturedMode);
-            profiles.Controls.Add(captured, 0, profiles.RowCount++); profiles.SetColumnSpan(captured, 2);
-            Row(profiles, "Custom desktop mode", desktopBox);
-            delay = new NumericUpDown { Minimum = 0, Maximum = 300, Value = original.DelaySeconds, Width = 80 };
-            Row(profiles, "Restore delay (seconds)", delay);
-            steamOnly = Check("Only trigger when SteamVR is running", original.SteamVROnly);
-            profiles.Controls.Add(steamOnly, 0, profiles.RowCount++); profiles.SetColumnSpan(steamOnly, 2);
-            captured.CheckedChanged += delegate { desktopBox.Enabled = !captured.Checked; };
-            desktopBox.Enabled = !captured.Checked;
-            GroupBox profileGroup = Group("Display modes", profiles); profileGroup.Dock = DockStyle.Fill;
-            body.Controls.Add(profileGroup, 1, 0);
-
-            FlowLayoutPanel options = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, WrapContents = true };
-            autostart = Check("Start with Windows", original.Autostart);
-            startMinimized = Check("Start in tray", original.StartMinimized);
-            logging = Check("Debug logging", original.DebugLogging);
-            options.Controls.Add(autostart); options.Controls.Add(startMinimized); options.Controls.Add(logging);
-            main.Controls.Add(Group("Startup and diagnostics", options));
-
-            main.Controls.Add(new Label { Text = "Changes apply to the next display session. Ctrl+Alt+F9 toggles Mog Mode.\nThis changes a Windows desktop display, not your headset's render resolution.", AutoSize = true, MaximumSize = new Size(560, 0), Margin = new Padding(0, 5, 0, 8) });
-            FlowLayoutPanel actions = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Top };
-            Button cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
-            saveButton = new Button { Text = "Save", AutoSize = true };
-            saveButton.Click += delegate { SaveAndClose(); };
-            actions.Controls.Add(cancel); actions.Controls.Add(saveButton); main.Controls.Add(actions);
-            AcceptButton = saveButton; CancelButton = cancel;
-            monitorBox.SelectedIndexChanged += delegate { if (!updating) LoadModes(); };
-            Controls.Add(main);
+            if (triggers.Items.Count > 0) triggers.SelectedIndex = 0;
+            return page;
         }
+        private static FlowLayoutPanel Flow()
+        { return new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = Padding.Empty }; }
+
+        private TableLayoutPanel PreferencesPage()
+        {
+            TableLayoutPanel page = Stack(), restore = Card(), startup = Card();
+            Push(restore, LabelFor("Desktop restoration", true), 6);
+            captured = Check("Restore the mode captured before gaming", draft.RestoreCapturedMode);
+            Push(restore, captured, 4);
+            desktopBox = Choice("Custom desktop mode");
+            Push(restore, LabelFor("Custom desktop mode", false), 3); Push(restore, desktopBox, 8);
+            desktopBox.Enabled = !captured.Checked; captured.CheckedChanged += delegate { desktopBox.Enabled = !captured.Checked; };
+            delay = new NumericUpDown { Minimum = 0, Maximum = 300, Value = draft.DelaySeconds, Width = 78, AccessibleName = "Restore delay in seconds" };
+            Push(restore, Line(LabelFor("Restore delay after games close (seconds)", false), delay), 0); Push(page, restore, 10);
+            Push(startup, LabelFor("Startup and diagnostics", true), 5);
+            autostart = Check("Start with Windows", draft.Autostart); Push(startup, autostart, 2);
+            startMinimized = Check("Open in the system tray", draft.StartMinimized); Push(startup, startMinimized, 2);
+            logging = Check("Write a debug log", draft.DebugLogging); Push(startup, logging, 0); Push(page, startup, 10);
+            Push(page, LabelFor("Ctrl + Alt + F9   ·   Switch to Mog Mode or restore your desktop.", false), 0);
+            return page;
+        }
+
+        private void ShowSection(int index)
+        {
+            section = index;
+            for (int i = 0; i < pages.Length; i++) pages[i].Visible = i == index;
+            pages[index].BringToFront();
+            title.Text = titles[index]; subtitle.Text = subtitles[index]; ApplyTheme();
+        }
+        private Color Tone(int dark, int light)
+        {
+            int rgb = draft.LightTheme ? light : dark;
+            return Color.FromArgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+        }
+        private void ApplyTheme()
+        {
+            theme.Text = draft.LightTheme ? "Dark theme" : "Light theme";
+            PaintControls(this, Tone(0x111820, 0xeff2f1));
+            for (int i = 0; i < nav.Length; i++)
+            {
+                nav[i].BackColor = i == section ? Tone(0x36473c, 0xd8e7d2) : Tone(0x171f28, 0xe0e7e4);
+                nav[i].ForeColor = i == section ? Tone(0xd5f99c, 0x243f23) : Tone(0xc4cfd4, 0x304343);
+                nav[i].FlatAppearance.BorderSize = 0;
+            }
+        }
+        private void PaintControls(Control ctl, Color surface)
+        {
+            if (ctl is ModePreview) return;
+            string role = ctl.Tag as string;
+            if (role == "rail") surface = Tone(0x171f28, 0xe0e7e4);
+            if (role == "card") surface = Tone(0x1c2630, 0xffffff);
+            ctl.BackColor = surface;
+            ctl.ForeColor = role == "muted" ? Tone(0xb1c1c8, 0x4a5e60) : Tone(0xf3f6f6, 0x1c2c30);
+            if (role == "brand") ctl.ForeColor = Tone(0xd5f99c, 0x334f2e);
+            Button btn = ctl as Button;
+            if (btn != null)
+            {
+                btn.BackColor = role == "primary" ? Tone(0xd5f99c, 0x345a37) : Tone(0x283640, 0xe7eeea);
+                btn.ForeColor = role == "primary" ? Tone(0x172218, 0xffffff) : ctl.ForeColor;
+                btn.FlatAppearance.BorderColor = Tone(0x485862, 0xb8c8c1);
+                btn.FlatAppearance.BorderSize = role == "primary" ? 0 : 1;
+            }
+            if (ctl is ListBox || ctl is ComboBox || ctl is TextBox || ctl is NumericUpDown) ctl.BackColor = Tone(0x26343f, 0xf2f5f3);
+            foreach (Control child in ctl.Controls) PaintControls(child, ctl.BackColor);
+        }
+
+        public void SetStatus(string text) { status.Text = text; }
 
         protected override void OnShown(EventArgs e)
         {
-            Control content = Controls[0]; content.PerformLayout();
             Rectangle work = Screen.FromControl(this).WorkingArea;
-            int width = Math.Min(ClientSize.Width, Math.Max(320, work.Width - 64));
-            int height = content.GetPreferredSize(new Size(width, 0)).Height;
-            ClientSize = new Size(width, Math.Min(height, Math.Max(240, work.Height - 100)));
+            MinimumSize = new Size(Math.Min(MinimumSize.Width, work.Width), Math.Min(MinimumSize.Height, work.Height));
+            Size = new Size(Math.Min(Width, work.Width), Math.Min(Height, work.Height));
             CenterToScreen(); base.OnShown(e);
         }
 
@@ -142,61 +296,108 @@ namespace VRMogger
             {
                 if (string.IsNullOrWhiteSpace(input)) return;
                 string name = Settings.NormalizeProcess(input);
-                foreach (string existing in triggers.Items) if (string.Equals(existing, name, StringComparison.OrdinalIgnoreCase)) { processInput.Clear(); return; }
-                triggers.Items.Add(name); processInput.Clear();
+                int index = triggers.FindStringExact(name);
+                if (index < 0) index = triggers.Items.Add(name);
+                triggers.SelectedIndex = index; processInput.Clear();
             }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, "Invalid program name", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        }
+        private void RemoveTrigger()
+        {
+            int index = triggers.SelectedIndex;
+            if (index < 0) return;
+            draft.GameOverrides.Remove((string)triggers.Items[index]); triggers.Items.RemoveAt(index);
+            if (triggers.Items.Count > 0) triggers.SelectedIndex = Math.Min(index, triggers.Items.Count - 1);
+            LoadOverride();
         }
 
         private void RefreshMonitors()
         {
             DisplayTarget selected = monitorBox.SelectedItem as DisplayTarget;
-            string wanted = selected != null ? selected.Id : original.DisplayId;
+            string wanted = selected == null ? draft.DisplayId : selected.Id;
+            string failure = null;
             try
             {
-                updating = true; monitorBox.Items.Clear();
+                loadingMonitors = true; monitorBox.Items.Clear();
                 IList<DisplayTarget> targets = displays.GetDisplays();
-                foreach (DisplayTarget target in targets) monitorBox.Items.Add(target);
-                int chosen = -1;
-                for (int i = 0; i < targets.Count; i++)
-                    if (string.Equals(targets[i].Id, wanted, StringComparison.OrdinalIgnoreCase)) chosen = i;
-                if (chosen < 0 && string.IsNullOrEmpty(wanted))
-                    for (int i = 0; i < targets.Count; i++) if (targets[i].IsPrimary) { chosen = i; break; }
-                if (chosen < 0 && !string.IsNullOrEmpty(wanted))
-                { monitorBox.Items.Add(new DisplayTarget(wanted, "Missing", "Saved monitor is disconnected", false)); chosen = monitorBox.Items.Count - 1; }
-                monitorBox.SelectedIndex = chosen;
+                foreach (DisplayTarget target in targets)
+                {
+                    int index = monitorBox.Items.Add(target);
+                    if (string.Equals(target.Id, wanted, StringComparison.OrdinalIgnoreCase) || (string.IsNullOrEmpty(wanted) && target.IsPrimary))
+                        monitorBox.SelectedIndex = index;
+                }
+                if (monitorBox.SelectedIndex < 0 && !string.IsNullOrEmpty(wanted))
+                    monitorBox.SelectedIndex = monitorBox.Items.Add(new DisplayTarget(wanted, "Missing", "Saved monitor is disconnected", false));
             }
-            catch (Exception ex) { monitorStatus.Text = "Could not list monitors: " + ex.Message; saveButton.Enabled = false; }
-            finally { updating = false; }
+            catch (Exception ex) { failure = "Could not list monitors: " + ex.Message; }
+            finally { loadingMonitors = false; }
             LoadModes();
+            if (failure != null) { monitorStatus.Text = failure; saveButton.Enabled = false; }
         }
-
         private void LoadModes()
         {
-            DisplayMode game = gameBox.SelectedItem as DisplayMode ?? original.GameMode;
-            DisplayMode desktop = desktopBox.SelectedItem as DisplayMode ?? original.DesktopMode;
-            gameBox.Items.Clear(); desktopBox.Items.Clear();
+            DisplayMode game = gameBox.SelectedItem as DisplayMode ?? draft.GameMode;
+            DisplayMode desktop = desktopBox.SelectedItem as DisplayMode ?? draft.DesktopMode;
             DisplayTarget target = monitorBox.SelectedItem as DisplayTarget;
-            saveButton.Enabled = false;
-            if (target == null) { monitorStatus.Text = "No desktop display found. Connect a monitor and click Refresh."; return; }
+            current = null; gameBox.Items.Clear(); desktopBox.Items.Clear(); saveButton.Enabled = false;
             try
             {
-                DisplayMode current; string error;
-                if (!displays.TryGetCurrent(target.Id, out current, out error)) { monitorStatus.Text = error; return; }
-                IList<DisplayMode> modes = displays.GetModes(target.Id);
-                foreach (DisplayMode mode in modes) { gameBox.Items.Add(mode); desktopBox.Items.Add(mode); }
-                SelectMode(gameBox, game, current); SelectMode(desktopBox, desktop, current);
-                monitorStatus.Text = "Current mode: " + current + ". Other displays are left alone.";
-                saveButton.Enabled = modes.Count > 0;
+                string error;
+                if (target == null) monitorStatus.Text = "Connect a monitor, then click Refresh.";
+                else if (!displays.TryGetCurrent(target.Id, out current, out error)) monitorStatus.Text = error;
+                else
+                {
+                    IList<DisplayMode> modes = displays.GetModes(target.Id);
+                    foreach (DisplayMode mode in modes) { gameBox.Items.Add(mode); desktopBox.Items.Add(mode); }
+                    SelectMode(gameBox, game); SelectMode(desktopBox, desktop);
+                    monitorStatus.Text = modes.Count == 0 ? "No supported modes found." : "Current desktop   ·   " + current;
+                    saveButton.Enabled = modes.Count > 0;
+                }
             }
             catch (Exception ex) { monitorStatus.Text = "Could not read display modes: " + ex.Message; }
+            UpdatePreview(); LoadOverride();
         }
-
-        private static void SelectMode(ComboBox box, DisplayMode preferred, DisplayMode fallback)
+        private void UpdatePreview() { preview.SetModes(current, gameBox.SelectedItem as DisplayMode); }
+        private void SelectMode(ComboBox box, DisplayMode preferred)
         {
-            int chosen = box.Items.IndexOf(preferred);
-            if (chosen < 0) chosen = box.Items.IndexOf(fallback);
-            box.SelectedIndex = chosen >= 0 ? chosen : (box.Items.Count > 0 ? 0 : -1);
+            int index = box.Items.IndexOf(preferred);
+            if (index < 0) index = box.Items.IndexOf(current);
+            box.SelectedIndex = index >= 0 ? index : (box.Items.Count > 0 ? 0 : -1);
+        }
+        private void LoadOverride()
+        {
+            string name = triggers.SelectedItem as string;
+            loadingOverride = true;
+            try
+            {
+                overrideBox.Items.Clear(); overrideBox.Items.Add("Use default Mog Mode");
+                foreach (DisplayMode mode in gameBox.Items) overrideBox.Items.Add(mode);
+                DisplayMode saved;
+                if (name != null && draft.GameOverrides.TryGetValue(name, out saved))
+                {
+                    if (!overrideBox.Items.Contains(saved)) overrideBox.Items.Add(saved);
+                    overrideBox.SelectedItem = saved;
+                }
+                else overrideBox.SelectedIndex = 0;
+                overrideBox.Enabled = name != null && gameBox.Items.Count > 0;
+                remove.Enabled = name != null;
+            }
+            finally { loadingOverride = false; }
+            UpdateOverrideHint();
+        }
+        private void UpdateOverrideHint()
+        {
+            if (overrideHint == null) return;
+            string name = triggers.SelectedItem as string;
+            DisplayMode saved;
+            if (name == null) overrideHint.Text = "Add or select a game to choose its mode.";
+            else if (draft.GameOverrides.TryGetValue(name, out saved) && !gameBox.Items.Contains(saved))
+                overrideHint.Text = "This saved mode is unavailable on the selected monitor.";
+            else
+            {
+                DisplayMode mode = overrideBox.SelectedItem as DisplayMode ?? gameBox.SelectedItem as DisplayMode;
+                overrideHint.Text = mode == null ? "Connect a monitor to choose a display mode." : name + "   ·   " + mode;
+            }
         }
         private void SaveAndClose()
         {
@@ -207,17 +408,33 @@ namespace VRMogger
             {
                 IList<DisplayMode> supported = displays.GetModes(target.Id);
                 if (!supported.Contains(game) || (!captured.Checked && !supported.Contains(desktop)))
-                    throw new InvalidOperationException("The monitor's available modes changed. Click Refresh and choose the modes again.");
-                Settings candidate = original.Copy(); candidate.DisplayId = target.Id;
-                candidate.GameMode = game; candidate.DesktopMode = desktop; candidate.RestoreCapturedMode = captured.Checked;
-                candidate.DelaySeconds = (int)delay.Value; candidate.SteamVROnly = steamOnly.Checked;
-                candidate.Autostart = autostart.Checked; candidate.StartMinimized = startMinimized.Checked; candidate.DebugLogging = logging.Checked;
-                candidate.Triggers.Clear(); foreach (string name in triggers.Items) candidate.Triggers.Add(name);
+                    throw new InvalidOperationException("The monitor's modes changed. Refresh the display and choose the modes again.");
+                Settings candidate = draft.Copy();
+                candidate.Triggers.Clear();
+                foreach (string name in triggers.Items)
+                {
+                    candidate.Triggers.Add(name);
+                    DisplayMode mode;
+                    if (candidate.GameOverrides.TryGetValue(name, out mode) && !supported.Contains(mode))
+                    {
+                        ShowSection(1); triggers.SelectedItem = name;
+                        throw new InvalidOperationException(name + " has an unavailable mode. Choose a supported mode or use the default.");
+                    }
+                }
+                candidate.DisplayId = target.Id; candidate.GameMode = game; candidate.DesktopMode = desktop;
+                candidate.RestoreCapturedMode = captured.Checked; candidate.DelaySeconds = (int)delay.Value;
+                candidate.SteamVROnly = steamOnly.Checked; candidate.Autostart = autostart.Checked;
+                candidate.StartMinimized = startMinimized.Checked; candidate.DebugLogging = logging.Checked;
                 string error = save(candidate);
                 if (!string.IsNullOrEmpty(error)) throw new IOException(error);
                 DialogResult = DialogResult.OK; Close();
             }
-            catch (Exception ex) { MessageBox.Show(this, "Settings were not saved.\n\n" + ex.Message, "VR Mogger", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "Settings could not be saved", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        }
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (disposing) { headingFont.Dispose(); brandFont.Dispose(); strongFont.Dispose(); smallFont.Dispose(); }
         }
     }
 }

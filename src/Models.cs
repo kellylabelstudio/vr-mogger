@@ -47,6 +47,8 @@ namespace VRMogger
     {
         public string DisplayId = "";
         public List<string> Triggers = new List<string>();
+        public Dictionary<string, DisplayMode> GameOverrides = new Dictionary<string, DisplayMode>(StringComparer.OrdinalIgnoreCase);
+        public bool LightTheme;
         public DisplayMode GameMode = new DisplayMode(1280, 720, 60);
         public DisplayMode DesktopMode = new DisplayMode(1920, 1080, 60);
         public bool RestoreCapturedMode = true;
@@ -59,8 +61,23 @@ namespace VRMogger
         {
             Settings copy = (Settings)MemberwiseClone();
             copy.Triggers = new List<string>(Triggers);
+            copy.GameOverrides = new Dictionary<string, DisplayMode>(GameOverrides, StringComparer.OrdinalIgnoreCase);
             return copy;
         }
+        public string FindRunningTrigger(ISet<string> processes)
+        {
+            if (SteamVROnly && !processes.Contains("vrserver") && !processes.Contains("vrcompositor")) return null;
+            foreach (string name in Triggers)
+                if (processes.Contains(System.IO.Path.GetFileNameWithoutExtension(name))) return name;
+            return null;
+        }
+
+        public DisplayMode ModeFor(string trigger)
+        {
+            DisplayMode mode;
+            return trigger != null && GameOverrides.TryGetValue(trigger, out mode) ? mode : GameMode;
+        }
+
         public static string NormalizeProcess(string input)
         {
             string name = System.IO.Path.GetFileName(input.Trim().Trim('"'));
