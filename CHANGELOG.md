@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0-beta.1
+
+- Show a dismissible, two-step welcome on the first dashboard and remember the choice independently of settings and recovery.
+- Show matching, color-coded readiness and actionable details in the dashboard and tray. Recheck monitors after Windows device changes.
+- Present game resolution, refresh and pixel count together. Align settings switches, refine dark and light surfaces and simplify game entry.
+
 ## 1.6.0-beta.1
 
 - Open the dashboard on installation and manual launch. A second launch brings the existing window forward. Saving applies edits and stays on the current page.

@@ -1,9 +1,14 @@
 using System;
+using System.IO;
 
 namespace VRMogger
 {
     internal static class FirstLaunch
     {
+        private static string WelcomePath(string folder) { return Path.Combine(folder,"welcome.seen"); }
+        internal static bool ShouldOfferWelcome(string folder) { return !File.Exists(WelcomePath(folder)); }
+        internal static void RememberWelcome(string folder) { AtomicFile.Write(WelcomePath(folder),"1"); }
+
         internal static bool Configure(Settings s, IDisplayService displays)
         {
             foreach (DisplayTarget monitor in displays.GetDisplays())

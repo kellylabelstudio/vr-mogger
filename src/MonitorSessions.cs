@@ -15,31 +15,62 @@ namespace VRMogger
             internal string Id;
             internal SessionController Session;
             internal Settings Profile;
+            internal bool WatchFailed;
             internal readonly GameWatcher Watcher = new GameWatcher();
         }
         private readonly IDisplayService displays;
         private readonly string folder;
         private readonly List<Slot> slots = new List<Slot>();
         private SessionController trial;
+        private int summaryCount;
+        private AutomationStatus multiStatus;
         internal Action Changed;
         internal Action<string> Error;
         internal bool IsPaused { get; private set; }
         internal IEnumerable<Slot> Slots { get { return slots.ToArray(); } }
         internal bool HasSession { get { return slots.Any(s => s.Session.HasSession); } }
         internal bool RecoveryNeedsAttention { get { return slots.Any(s => s.Session.RecoveryNeedsAttention); } }
-        internal string Status
+        internal AutomationStatus Describe(bool setupNeeded,bool hasGames,AutomationStatus connection)
         {
-            get
+            if (RecoveryNeedsAttention) return AutomationStatus.Recovery;
+            if (setupNeeded) return AutomationStatus.Setup;
+            int activeCount = 0; AutomationStatus live = null, idle = AutomationStatus.Ready;
+            foreach (Slot slot in slots)
             {
-                if (RecoveryNeedsAttention) return "Recovery needs attention";
-                int count = slots.Count(s => s.Session.HasSession);
-                if (count > 1) return count + " monitor sessions";
-                Slot live = slots.FirstOrDefault(s => s.Session.HasSession);
-                if (live != null) return live.Session.Status;
-                if (IsPaused) return "Automation paused";
-                Slot held = slots.FirstOrDefault(s => s.Session.Status != "Ready");
-                return held == null ? "Ready" : held.Session.Status;
+                AutomationStatus state = slot.Session.State;
+                if (state == AutomationStatus.RestoreFailed) return state;
+                if (slot.WatchFailed || state == AutomationStatus.ModeFailed)
+                    idle = slot.WatchFailed ? AutomationStatus.WatchFailed : state;
+                else if (slot.Profile != null && idle == AutomationStatus.Ready && state == AutomationStatus.Held) idle = state;
+                if (slot.Session.HasSession) { activeCount++; live = state; }
             }
+            if (connection != null && connection.Tone == StatusTone.NotReady) return connection;
+            if (idle.Tone == StatusTone.NotReady) return idle;
+            if (IsPaused && activeCount == 0) return AutomationStatus.Paused;
+            if (connection != null) return connection;
+            if (activeCount > 1)
+            {
+                if (activeCount != summaryCount) { summaryCount = activeCount; multiStatus = AutomationStatus.Working("In game",activeCount + " monitor sessions"); }
+                return multiStatus;
+            }
+            if (live != null) return live;
+            return hasGames ? idle : AutomationStatus.NoGames;
+        }
+        internal static AutomationStatus CheckTargets(Settings settings,IDisplayService displays)
+        {
+            try {
+                HashSet<string> available = new HashSet<string>(displays.GetDisplays().Select(d => d.Id),StringComparer.OrdinalIgnoreCase);
+                HashSet<string> targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (!string.IsNullOrEmpty(settings.DisplayId)) targets.Add(settings.DisplayId);
+                foreach (string game in settings.Triggers)
+                {
+                    string id = settings.DisplayFor(game);
+                    if (!string.IsNullOrEmpty(id)) targets.Add(id);
+                }
+                if (targets.IsSubsetOf(available)) return null;
+                return targets.Overlaps(available) ? AutomationStatus.PartialConnection : AutomationStatus.Disconnected;
+            }
+            catch (Exception) { return AutomationStatus.DisplayError; }
         }
         internal MonitorSessions(IDisplayService displayService,string directory)
         {
@@ -75,7 +106,7 @@ namespace VRMogger
         }
         internal void Configure(Settings settings)
         {
-            foreach (Slot slot in slots) { slot.Profile = null; slot.Watcher.Dispose(); }
+            foreach (Slot slot in slots) { slot.Profile = null; slot.WatchFailed = false; slot.Session.ClearEntryFailure(); slot.Watcher.Dispose(); }
             foreach (string game in settings.Triggers)
             {
                 string id = settings.DisplayFor(game);
@@ -99,9 +130,10 @@ namespace VRMogger
             {
                 try {
                     string running = watch && slot.Profile != null ? match(slot) : null;
+                    slot.WatchFailed = false;
                     if (first == null) first = running;
                     if (slot.Profile != null || slot.Session.HasSession) slot.Session.Tick(running,slot.Profile ?? Empty,now);
-                } catch (Exception ex) { if (Error != null) Error("Monitor check failed. " + ex.Message); }
+                } catch (Exception ex) { slot.WatchFailed = true; if (Error != null) Error("Monitor check failed. " + ex.Message); }
             }
             return first;
         }

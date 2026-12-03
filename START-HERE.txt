@@ -1,4 +1,4 @@
-VR MOGGER 1.6.0-beta.1
+VR MOGGER 1.7.0-beta.1
 Kelly Label Studio x MK2XX2
 
 1. Installed copy: run the new Setup EXE and click Update. Leave setup
@@ -9,7 +9,8 @@ Kelly Label Studio x MK2XX2
 2. Portable copy: exit the old copy, replace its EXE, then run
    VRMogger.exe. No administrator rights are needed.
 3. On a fresh install, the app sets up the primary monitor for VRChat and
-   Beat Saber. You can play immediately. Skip the short tour at any time.
+   Beat Saber. On the first dashboard, choose Take the quick tour or
+   I’ll look around myself. Replay the tour later from Appearance.
 4. In Display, select a game above its artwork to see its display profile.
    Test this mode tries it on the selected monitor. Keep on desktop
    accepts it. Revert or wait ten seconds to restore your prior mode.
@@ -37,6 +38,10 @@ Each monitor restores after its last watched game closes and its own
 delay elapses. Leave "Restore the mode captured before gaming" checked to
 return to that session's actual starting mode. A custom restore mode is
 also available.
+
+The dashboard and tray show the same automation status. Green means
+Ready. Red means Not ready. Yellow means Action required. Read the reason
+next to the label or in the tray menu. Blue describes a running session.
 
 Controls near the Windows clock:
   Settings: change monitors, games, modes, delay, and startup preferences.

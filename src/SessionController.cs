@@ -8,7 +8,7 @@ namespace VRMogger
         private readonly IDisplayService displays;
         private readonly IRecoveryStore recovery;
         private RecoveryRecord record;
-        private bool active;
+        private bool active, entryFailed;
         private bool manualHold;
         private bool paused;
         private bool suppressUntilClosed;
@@ -28,18 +28,20 @@ namespace VRMogger
         public bool IsActive { get { return active; } }
         public bool IsPaused { get { return paused; } }
         public bool RecoveryNeedsAttention { get { return recoveryBlocked; } }
-        public string Status
+        public string Status { get { return State.Label; } }
+        internal AutomationStatus State
         {
             get
             {
-                if (Testing) return "Testing display mode";
-                if (recoveryBlocked) return "Recovery needs attention";
-                if (record != null && !active) return "Waiting to restore display";
-                if (active && manualHold) return "Manual Mog Mode";
-                if (active) return restoreDue.HasValue ? "Waiting to restore desktop" : "Mog Mode active";
-                if (paused) return "Automation paused";
-                if (suppressUntilClosed) return "Desktop restored; waiting for games to close";
-                return "Ready";
+                if (recoveryBlocked) return AutomationStatus.Recovery;
+                if (Testing) return AutomationStatus.Testing;
+                if (record != null && !active) return AutomationStatus.RestoreFailed;
+                if (active && manualHold) return AutomationStatus.Manual;
+                if (active) return restoreDue.HasValue ? AutomationStatus.RestoreDelay : AutomationStatus.Active;
+                if (paused) return AutomationStatus.Paused;
+                if (suppressUntilClosed) return AutomationStatus.Held;
+                if (entryFailed) return AutomationStatus.ModeFailed;
+                return AutomationStatus.Ready;
             }
         }
 
@@ -73,6 +75,7 @@ namespace VRMogger
 
         private void Tick(bool anyTrigger, DisplayMode gameMode, Settings settings, long now)
         {
+            if (triggerRunning && !anyTrigger) entryFailed = false;
             triggerRunning = anyTrigger;
             if (!anyTrigger) suppressUntilClosed = false;
             if (recoveryBlocked) return;
@@ -102,7 +105,14 @@ namespace VRMogger
         public bool TryEnter(Settings settings, bool manual, long now, out string error)
         { return TryEnter(settings, settings.GameMode, manual, now, out error); }
 
+        internal void ClearEntryFailure() { entryFailed = false; }
         private bool TryEnter(Settings settings, DisplayMode gameMode, bool manual, long now, out string error)
+        {
+            bool applied = EnterMode(settings,gameMode,manual,now,out error);
+            entryFailed = !applied && !HasSession && !recoveryBlocked;
+            return applied;
+        }
+        private bool EnterMode(Settings settings, DisplayMode gameMode, bool manual, long now, out string error)
         {
             error = null;
             if (recoveryBlocked) { error = "Resolve the saved recovery record before changing displays."; return false; }

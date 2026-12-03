@@ -20,6 +20,7 @@ namespace VRMogger
         private readonly Stopwatch flight = new Stopwatch();
         private readonly Font eyebrow = new Font("Segoe UI", 9, FontStyle.Bold);
         private readonly Font readout = new Font("Segoe UI", 24, FontStyle.Bold);
+        private readonly Font metric = new Font("Segoe UI",14,FontStyle.Bold);
         private readonly Font detail = new Font("Segoe UI", 10);
         private Color themeAccent = Color.FromArgb(145, 239, 202);
         private readonly Image brandMark;
@@ -141,7 +142,7 @@ namespace VRMogger
                 g.DrawImage(brandMark, Width - side - Width * .06f, (Height - side) / 2f, side, side);
             }
             using (LinearGradientBrush fade = new LinearGradientBrush(ClientRectangle,
-                Color.FromArgb(247, 15, 21, 29), Color.FromArgb(8, 15, 21, 29), 0f))
+                Color.FromArgb(251, 12, 14, 18), Color.FromArgb(6, 12, 14, 18), 0f))
             {
                 fade.Blend = new Blend { Positions = new float[] { 0, .36f, .78f, 1 }, Factors = new float[] { 0, .12f, .91f, 1 } };
                 g.FillRectangle(fade, ClientRectangle);
@@ -172,29 +173,44 @@ namespace VRMogger
             }
             DisplayMode mode = showCurrent ? current : mog;
             float unit = Math.Max(1f, Font.Height / 17f);
-            float x = 20 * unit, y = 15 * unit;
-            using (Brush accentBrush = new SolidBrush(accent))
+            int x = (int)(20*unit), top = (int)(16*unit);
+            bool wide = Width >= 630*unit && Height >= 208*unit;
+            TextFormatFlags flags = TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+            Color muted = Color.FromArgb(205,210,217);
+            string context = showCurrent ? "DESKTOP PREVIEW" : "GAME PROFILE";
+            TextRenderer.DrawText(g,context,eyebrow,new Rectangle(x,top,Width-x,eyebrow.Height+3),accent,flags);
+            string dimensions = mode == null ? "Unavailable" : mode.Width + " × " + mode.Height;
+            string hz = mode == null ? "—" : mode.Refresh <= 1 ? "Default" : mode.Refresh + " Hz";
+            string name = string.IsNullOrEmpty(gameTitle) ? (showCurrent ? "Current desktop" : "Default game mode") : gameTitle;
+            int titleTop = top + eyebrow.Height + (int)(5*unit);
+            TextRenderer.DrawText(g,name,readout,new Rectangle(x,titleTop,Width-2*x,readout.Height+4),Color.White,flags);
+            int metricsTop = titleTop + readout.Height + (int)(9*unit);
+            if (wide)
             {
-                g.FillRectangle(accentBrush, x, y + 5 * unit, 7 * unit, 7 * unit);
-                g.DrawString(showCurrent ? "DESKTOP PREVIEW" : "IN-GAME DISPLAY", eyebrow, accentBrush, x + 13 * unit, y);
+                int col1 = (int)(155*unit), col2 = (int)(104*unit);
+                Metric(g,x,metricsTop,col1,"Resolution",dimensions,muted,flags);
+                Metric(g,x+col1,metricsTop,col2,"Refresh rate",hz,muted,flags);
+                string pixels = Comparison().Replace(" desktop pixels","").Replace("Same desktop pixel count","Unchanged");
+                Metric(g,x+col1+col2,metricsTop,(int)(188*unit),showCurrent ? "Preview" : "Desktop pixels",pixels,muted,flags);
             }
-            string dimensions = mode == null ? "No signal" : mode.Width + " × " + mode.Height;
-            bool hasTitle = !string.IsNullOrEmpty(gameTitle);
-            using (StringFormat trim = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-                g.DrawString(hasTitle ? gameTitle : dimensions, readout, Brushes.White,
-                    new RectangleF(x - 2, y + 22 * unit, Width * .77f, 48 * unit), trim);
-            string refresh = mode == null ? "" : (mode.Refresh > 1 ? mode.Refresh + " Hz" : "Default refresh") + "   /   ";
-            using (Brush muted = new SolidBrush(Color.FromArgb(208, 221, 222)))
-                {
-                    if (hasTitle) g.DrawString(dimensions + (mode != null && mode.Refresh > 1 ? "   /   " + mode.Refresh + " Hz" : ""), detail, Brushes.White, x, y + 67 * unit);
-                    g.DrawString((hasTitle ? "" : refresh) + Comparison(), detail, muted, x, y + (hasTitle ? 90 : 73) * unit);
-                }
+            else
+            {
+                TextRenderer.DrawText(g,dimensions + "   ·   " + hz,detail,new Rectangle(x,metricsTop,Width-2*x,detail.Height+3),Color.White,flags);
+                if (metricsTop + 2*detail.Height + 4 < compare.Top)
+                    TextRenderer.DrawText(g,Comparison(),detail,new Rectangle(x,metricsTop+detail.Height+3,Width-2*x,detail.Height+2),muted,flags);
+            }
             SettingsForm.RoundCorners(this, g);
+        }
+
+        private void Metric(Graphics graphics,int x,int y,int width,string label,string value,Color muted,TextFormatFlags flags)
+        {
+            TextRenderer.DrawText(graphics,label,detail,new Rectangle(x,y,width-4,detail.Height+2),muted,flags);
+            TextRenderer.DrawText(graphics,value,metric,new Rectangle(x,y+detail.Height+3,width-4,metric.Height+2),Color.White,flags);
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { artMenu.Dispose(); if (artwork != null) artwork.Dispose(); flightTimer.Dispose(); eyebrow.Dispose(); readout.Dispose(); detail.Dispose(); }
+            if (disposing) { artMenu.Dispose(); if (artwork != null) artwork.Dispose(); flightTimer.Dispose(); eyebrow.Dispose(); readout.Dispose(); metric.Dispose(); detail.Dispose(); }
             base.Dispose(disposing);
         }
     }

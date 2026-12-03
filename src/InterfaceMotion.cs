@@ -74,6 +74,7 @@ namespace VRMogger
         {
             Graphics g=e.Graphics; g.Clear(BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
             float h = Font.Height, w = h*2, y=(Height-h)/2f;
+            float x = Math.Max(1,Width-w-2);
             Color off = Accent.Mix(BackColor,ForeColor,.38);
             Color track = Accent.Mix(off,AccentColor,position);
             Color knob = Color.White;
@@ -88,14 +89,14 @@ namespace VRMogger
             using (Brush thumb = new SolidBrush(knob))
             using (Pen edge = new Pen(Accent.Mix(track,ForeColor,.45)))
             {
-                path.AddArc(1,y,h,h,90,180); path.AddArc(w-h+1,y,h,h,270,180); path.CloseFigure();
+                path.AddArc(x,y,h,h,90,180); path.AddArc(x+w-h,y,h,h,270,180); path.CloseFigure();
                 g.FillPath(bg,path); g.DrawPath(edge,path);
                 float pad = Math.Max(2,h*.13f);
-                RectangleF dot = new RectangleF(1+pad+(w-h)*position,y+pad,h-2*pad,h-2*pad);
+                RectangleF dot = new RectangleF(x+pad+(w-h)*position,y+pad,h-2*pad,h-2*pad);
                 g.FillEllipse(thumb,dot);
                 using (Pen rim = new Pen(Color.FromArgb(85,Color.Black))) g.DrawEllipse(rim,dot);
             }
-            Rectangle text = new Rectangle((int)w+10,0,Math.Max(0,Width-(int)w-10),Height);
+            Rectangle text = new Rectangle(0,0,Math.Max(0,(int)x-10),Height);
             TextRenderer.DrawText(g,Text,Font,text,Enabled ? ForeColor : SystemColors.GrayText,
                 TextFormatFlags.WordBreak | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g,text,ForeColor,BackColor);

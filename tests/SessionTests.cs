@@ -312,6 +312,10 @@ internal static class SessionTests
             using (MemoryStream stream = new MemoryStream(new byte[10])) Assert(ArtworkStore.Thumbnail(stream, true) == null, "Truncated input accepted");
         });
         Test("Artwork cancels on navigation and cannot replace a newer selection", ArtworkCancellation);
+        Test("First dashboard offers the welcome once, independently of settings and recovery files", WelcomePersistence);
+        Test("Status reflects monitor availability, setup, paused automation and a failed game check", Readiness);
+        Test("Status distinguishes an active mode, a normal delay and a failed restore", SessionStates);
+        Test("Status text survives theme and accent changes, with readable colors in both palettes", StatusPalette);
         Test("First-run tour skips or finishes without saving or switching", Tour);
         if (Environment.OSVersion.Platform == PlatformID.Win32NT)
             Test("Windows game handle skips repeated process snapshots", delegate {
@@ -424,18 +428,126 @@ internal static class SessionTests
             }
         } finally { Directory.Delete(dir,true); }
     }
+    private static void WelcomePersistence()
+    {
+        string dir = TempFolder();
+        try {
+            SettingsStore store = new SettingsStore(dir); store.Save(new Settings()); string original = File.ReadAllText(store.ConfigPath);
+            Assert(FirstLaunch.ShouldOfferWelcome(dir),"Existing settings incorrectly suppressed the redesigned welcome");
+            FirstLaunch.RememberWelcome(dir); FirstLaunch.RememberWelcome(dir);
+            Assert(!FirstLaunch.ShouldOfferWelcome(dir),"Welcome would repeat"); Equal(original,File.ReadAllText(store.ConfigPath));
+            Equal(0,Directory.GetFiles(dir,"*.recovery").Length);
+        } finally { Directory.Delete(dir,true); }
+    }
     private static void Tour()
     {
-        Fixture f = new Fixture(); bool saved = false;
-        using (SettingsForm form = new SettingsForm(f.Settings,f.Displays,delegate { saved = true; return null; },SystemIcons.Application,true,null))
+        Fixture f = new Fixture(); int saves = 0, dismissals = 0;
+        for (int choice = 0; choice < 3; choice++)
+        using (SettingsForm form = new SettingsForm(f.Settings,f.Displays,delegate { saves++; return null; },SystemIcons.Application,true,null))
+        using (System.Windows.Forms.Timer pick = new System.Windows.Forms.Timer { Interval = 90 })
         {
-            form.Show(); Application.DoEvents(); Assert(ButtonNamed(form,"SkipTour").Visible,"First-run hint missing");
+            form.WelcomeDismissed = delegate { dismissals++; };
+            Exception failure = null;
+            pick.Tick += delegate {
+                Form dialog = Application.OpenForms.Cast<Form>().FirstOrDefault(w => w.Name == "WelcomeDialog");
+                if (dialog == null) return;
+                pick.Stop();
+                try {
+                    Assert(dialog.Owner == form && dialog.Modal,"Welcome was not an owned popup");
+                    Button take = ButtonNamed(dialog,"TakeTour"), skip = ButtonNamed(dialog,"LookAround");
+                    Assert(take.Visible && skip.Visible && dialog.CancelButton == skip,"Missing welcome actions or Escape");
+                    CheckControls(dialog,dialog);
+                    foreach (Button b in new[] { take,skip })
+                        Assert(b.Width >= TextRenderer.MeasureText(b.Text,b.Font).Width && b.Height >= b.Font.Height+2,"Clipped welcome action");
+                    if (choice == 0)
+                    {
+                        string output = Environment.GetEnvironmentVariable("VRMOGGER_TEST_OUTPUT") ?? Path.GetDirectoryName(Application.ExecutablePath);
+                        Control sheet = dialog.Controls[0];
+                        using (Bitmap bitmap = new Bitmap(sheet.Width,sheet.Height))
+                        {
+                            sheet.DrawToBitmap(bitmap,new Rectangle(Point.Empty,bitmap.Size));
+                            bitmap.Save(Path.Combine(output,"welcome-preview.png"),ImageFormat.Png);
+                        }
+                    }
+                    if (choice == 0) skip.PerformClick(); else if (choice == 1) take.PerformClick(); else dialog.Close();
+                } catch (Exception ex) { failure = ex; dialog.Close(); }
+            };
+            pick.Start(); form.Show(); Application.DoEvents(); if (failure != null) throw failure;
+            Assert(form.Visible && form.Enabled,"Welcome dismissal hid the dashboard"); Equal(choice+1,dismissals);
+            Equal(choice == 1,ButtonNamed(form,"SkipTour").Visible);
+            if (choice == 1) { ButtonNamed(form,"TourNext").PerformClick(); ButtonNamed(form,"TourNext").PerformClick(); }
+            ButtonNamed(form,"PageAppearance").PerformClick(); ButtonNamed(form,"StartTour").PerformClick();
+            Assert(ButtonNamed(form,"SkipTour").Visible,"Tour replay failed");
             ButtonNamed(form,"SkipTour").PerformClick(); Assert(!ButtonNamed(form,"SkipTour").Visible,"Skip failed");
-            ButtonNamed(form,"PageAppearance").PerformClick(); ButtonNamed(form,"AccentOrchid").PerformClick();
-            ButtonNamed(form,"StartTour").PerformClick(); ButtonNamed(form,"TourNext").PerformClick(); ButtonNamed(form,"TourNext").PerformClick();
-            Assert(!ButtonNamed(form,"SkipTour").Visible && !saved, "Tour performed a save or switch");
-            Equal(0,f.Displays.Writes.Count); form.Close();
+            Equal(0,saves); Equal(0,f.Displays.Writes.Count); form.Close();
         }
+    }
+    private static void Readiness()
+    {
+        string dir = TempFolder(); Fixture f = new Fixture(); f.Settings.Triggers.Add("VRChat.exe");
+        try {
+            using (MonitorSessions fleet = new MonitorSessions(f.Displays,dir))
+            {
+                fleet.Configure(f.Settings); Equal(AutomationStatus.Ready,fleet.Describe(false,true,null));
+                Equal(AutomationStatus.NoGames,fleet.Describe(false,false,null)); Equal(AutomationStatus.Setup,fleet.Describe(true,true,null));
+                Equal(null,MonitorSessions.CheckTargets(f.Settings,f.Displays)); f.Settings.GameDisplays["VRChat.exe"] = "lost";
+                Equal(AutomationStatus.PartialConnection,MonitorSessions.CheckTargets(f.Settings,f.Displays));
+                Equal(AutomationStatus.PartialConnection,fleet.Describe(false,true,AutomationStatus.PartialConnection));
+                f.Displays.Current.Remove("laptop");
+                Equal(AutomationStatus.Disconnected,MonitorSessions.CheckTargets(f.Settings,f.Displays));
+                f.Displays.Current.Add("laptop",Desktop);
+                Equal(AutomationStatus.Disconnected,fleet.Describe(false,true,AutomationStatus.Disconnected));
+                string error; fleet.SetPaused(true,0,out error); Equal(AutomationStatus.Paused,fleet.Describe(false,true,null));
+                fleet.SetPaused(false,0,out error); fleet.Poll(true,0,delegate { throw new IOException("Read error"); });
+                Equal(AutomationStatus.WatchFailed,fleet.Describe(false,true,null));
+                fleet.Poll(true,5,delegate { return null; }); Equal(AutomationStatus.Ready,fleet.Describe(false,true,null));
+            }
+        } finally { Directory.Delete(dir,true); }
+    }
+    private static void SessionStates()
+    {
+        Fixture f = new Fixture(); string error; f.Enter(); Equal(AutomationStatus.Active,f.Controller.State);
+        f.Controller.Tick(false,f.Settings,1); Equal(AutomationStatus.RestoreDelay,f.Controller.State);
+        f.Displays.FailRestore = true; f.Controller.Tick(false,f.Settings,10002);
+        Equal(AutomationStatus.RestoreFailed,f.Controller.State);
+        f.Displays.FailRestore = false; f.Controller.Tick(false,f.Settings,30000); Equal(AutomationStatus.Ready,f.Controller.State);
+        f.Displays.FailApply = true; Assert(!f.Controller.TryEnter(f.Settings,true,50000,out error),"Expected a manual switch failure");
+        Equal(AutomationStatus.ModeFailed,f.Controller.State); f.Displays.FailApply = false;
+        Assert(f.Controller.TryEnter(f.Settings,true,60000,out error),error); Equal(AutomationStatus.Manual,f.Controller.State);
+        f.Controller.TryRestore(60001,out error); Assert(f.Controller.BeginTest("laptop",Game,delegate { return 70000; },out error),error);
+        Equal(AutomationStatus.Testing,f.Controller.State); f.Controller.FinishTest(false,70001,out error);
+        f.Recovery.FailLoad = true; try { f.Controller.LoadRecovery(); } catch (IOException) { }
+        Equal(AutomationStatus.Recovery,f.Controller.State);
+    }
+    private static void StatusPalette()
+    {
+        Fixture f = new Fixture();
+        using (SettingsForm form = new SettingsForm(f.Settings,f.Displays,delegate { return null; },SystemIcons.Application))
+        {
+            form.Show(); Control readout = form.Controls.Find("AutomationStatus",true)[0];
+            foreach (AutomationStatus state in new[] { AutomationStatus.Ready,AutomationStatus.Paused,AutomationStatus.Setup })
+            {
+                form.SetStatus(state); Equal(state.Label,readout.Text); Equal(state.Summary,readout.AccessibleName);
+                ButtonNamed(form,"PageAppearance").PerformClick(); ButtonNamed(form,"AccentCoral").PerformClick();
+                ButtonNamed(form,"Theme").PerformClick(); Equal(state.Label,readout.Text); Equal(state.Summary,readout.AccessibleName);
+                foreach (bool light in new[] { false,true })
+                {
+                    Color ink = state.Ink(light);
+                    if (state.Tone == StatusTone.Ready) Assert(ink.G > ink.R && ink.G > ink.B,"Ready was not green");
+                    if (state.Tone == StatusTone.NotReady) Assert(ink.R > ink.G && ink.R > ink.B,"Not ready was not red");
+                    if (state.Tone == StatusTone.Attention) Assert(ink.G > ink.B && ink.R > ink.B,"Action required was not amber");
+                    Color panel = light ? Color.FromArgb(239,240,243) : Color.FromArgb(16,17,19);
+                    Color fill = Accent.Mix(panel,ink,light ? .095 : .13);
+                    Assert(Contrast(ink,fill) >= 4.5,"Status contrast was below 4.5:1");
+                }
+            }
+        }
+    }
+    private static double Contrast(Color a,Color b)
+    {
+        Func<byte,double> linear = n => n/255.0 <= .04045 ? n/255.0/12.92 : Math.Pow((n/255.0+.055)/1.055,2.4);
+        Func<Color,double> luminance = c => .2126*linear(c.R)+.7152*linear(c.G)+.0722*linear(c.B);
+        double x = luminance(a)+.05,y = luminance(b)+.05; return Math.Max(x,y)/Math.Min(x,y);
     }
     private static string TempFolder() { string p = Path.Combine(Path.GetTempPath(), "VRMoggerTests-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(p); return p; }
     private static void LegacyConfig()
@@ -773,9 +885,9 @@ internal static class SessionTests
                         viewport.AutoScrollPosition = Point.Empty; Application.DoEvents();
                     }
                     if (page != "Display") continue;
-                    Control monitor = form.Controls.Find("Target monitor",true)[0], mode = form.Controls.Find("Default Mog Mode",true)[0];
-                    Rectangle first = monitor.Parent.Parent.RectangleToScreen(monitor.Parent.Parent.ClientRectangle);
-                    Rectangle second = mode.Parent.RectangleToScreen(mode.Parent.ClientRectangle);
+                    Control monitor = form.Controls.Find("MonitorCard",true)[0], mode = form.Controls.Find("ModeCard",true)[0];
+                    Rectangle first = monitor.RectangleToScreen(monitor.ClientRectangle);
+                    Rectangle second = mode.RectangleToScreen(mode.ClientRectangle);
                     bool sideBySide = size.Width - (compact ? 0 : 195) >= 735;
                     Assert(sideBySide ? second.Left >= first.Right : second.Top >= first.Bottom, "Display fields overlap at "+size);
                 }
@@ -828,7 +940,7 @@ internal static class SessionTests
             Assert(compare.Text.Contains("Mog Mode"), "Desktop comparison was not shown");
             if (InterfaceMotion.Allowed(VisualProfile.Balanced)) ArtworkOption(form,"Flyby");
             ButtonNamed(form, "Theme").PerformClick();
-            ButtonNamed(form, "PageGames").PerformClick(); ButtonNamed(form, "AddVRChat").PerformClick();
+            ButtonNamed(form, "PageGames").PerformClick(); ButtonNamed(form,"AddGame").PerformClick(); ButtonNamed(form, "AddVRChat").PerformClick();
             ButtonNamed(form, "AddVRChat").PerformClick(); ButtonNamed(form, "AddBeatSaber").PerformClick();
             ComboBox size = (ComboBox)form.Controls.Find("Game override resolution", true)[0]; size.SelectedItem = "1920 × 1080";
             ComboBox rate = (ComboBox)form.Controls.Find("Game override refresh rate",true)[0]; rate.SelectedItem = Desktop;

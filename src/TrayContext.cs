@@ -30,7 +30,9 @@ namespace VRMogger
 
     internal sealed class HotkeyWindow : NativeWindow, IDisposable
     {
-        public Action Pressed, OpenDashboard;
+        public Action Pressed, OpenDashboard, DisplaysChanged;
+        private const int CheckDisplays = 0x8056;
+        private bool checkPosted;
         private const int OpenSettings = 0x8055;
         private const string Endpoint = "VRMogger.UpdateEndpoint.1";
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
@@ -63,6 +65,9 @@ namespace VRMogger
         public HotkeyWindow() { CreateHandle(new CreateParams { Caption = Endpoint }); }
         protected override void WndProc(ref Message message)
         {
+            if ((message.Msg == 0x007e || message.Msg == 0x0219) && DisplaysChanged != null && !checkPosted)
+                checkPosted = PostMessage(Handle,CheckDisplays,IntPtr.Zero,IntPtr.Zero);
+            if (message.Msg == CheckDisplays) { checkPosted = false; if (DisplaysChanged != null) DisplaysChanged(); return; }
             if (message.Msg == OpenSettings && OpenDashboard != null) { OpenDashboard(); return; }
             if (message.Msg == UpdateRequest && PrepareUpdate != null)
             {
@@ -99,6 +104,7 @@ namespace VRMogger
         private readonly Settings vrchatOnly = new Settings { Triggers = new List<string> { "VRChat.exe" } };
         private bool vrchatRunning;
         private string lastTrigger, shownStatus;
+        private AutomationStatus connection;
         private bool offerTour, updateClosing, initialized;
         private bool settingsOpen, closing, ending, setupNeeded;
         private string invalidConfigBackup, lastError;
@@ -120,7 +126,7 @@ namespace VRMogger
                 settings = new Settings(); loadError = ex.Message;
                 invalidConfigBackup = store.ConfigPath + ".unreadable-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
             }
-            offerTour = firstRun;
+            offerTour = FirstLaunch.ShouldOfferWelcome(folder);
             if (firstRun && !File.Exists(recovery.PathName) && !controller.HasSession && !controller.RecoveryNeedsAttention)
             {
                 try { if (FirstLaunch.Configure(settings, displays)) store.Save(settings); }
@@ -130,6 +136,7 @@ namespace VRMogger
             if (string.IsNullOrEmpty(settings.DisplayId))
                 foreach (DisplayTarget target in displays.GetDisplays()) if (target.IsPrimary) { settings.DisplayId = target.Id; break; }
             controller.Configure(settings);
+            connection = MonitorSessions.CheckTargets(settings,displays);
             BuildTray();
             controller.Error += Report;
             controller.Changed += UpdateStatus;
@@ -137,7 +144,7 @@ namespace VRMogger
             if (setupNeeded) { string ignored; controller.SetPaused(true, clock.ElapsedMilliseconds, out ignored); }
             if (firstRun && loadError != null) MessageBox.Show("Automatic setup could not finish. Review your monitor and save your settings.\n\n" + loadError, "VR Mogger", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             else if (loadError != null) MessageBox.Show("Your saved settings could not be read, so automation is paused.\n\n" + loadError + "\n\nReview and save Settings to continue. The original file will be backed up before it is replaced.", "VR Mogger", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            hotkey = new HotkeyWindow { Pressed = ToggleMode, OpenDashboard = ShowSettings, SessionEnding = OnSessionEnding, PrepareUpdate = PrepareUpdate,
+            hotkey = new HotkeyWindow { Pressed = ToggleMode, OpenDashboard = ShowSettings, DisplaysChanged = RefreshConnections, SessionEnding = OnSessionEnding, PrepareUpdate = PrepareUpdate,
                 UpdateExit = delegate {
                     if (!updateClosing) return;
                     if (dashboard != null) dashboard.Close();
@@ -172,7 +179,7 @@ namespace VRMogger
         private void BuildTray()
         {
             ContextMenuStrip menu = new ContextMenuStrip();
-            statusItem = new ToolStripMenuItem("Ready") { Enabled = false }; menu.Items.Add(statusItem);
+            statusItem = new ToolStripMenuItem("Ready",null,delegate { ShowSettings(); }); menu.Items.Add(statusItem);
             menu.Items.Add("Settings...", null, delegate { ShowSettings(); });
             menu.Items.Add(new ToolStripSeparator());
             enterItem = new ToolStripMenuItem("Switch to Mog Mode", null, delegate { EnterManually(); }); menu.Items.Add(enterItem);
@@ -186,7 +193,7 @@ namespace VRMogger
             recoveryItem = new ToolStripMenuItem("Resolve saved recovery...", null, delegate { RecoverOnStartup(); }); menu.Items.Add(recoveryItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("About", null, delegate {
-                MessageBox.Show("VR Mogger 1.6.0-beta.1\nKelly Label Studio x MK2XX2\n\nOpen source under the MIT license.\nSteam artwork downloads are optional.\n\nCtrl+Alt+F9: switch / restore\n\nA lower desktop mode does not guarantee higher VR FPS.", "About VR Mogger", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("VR Mogger 1.7.0-beta.1\nKelly Label Studio x MK2XX2\n\nOpen source under the MIT license.\nSteam artwork downloads are optional.\n\nCtrl+Alt+F9: switch / restore\n\nA lower desktop mode does not guarantee higher VR FPS.", "About VR Mogger", MessageBoxButtons.OK, MessageBoxIcon.Information);
             });
             menu.Items.Add("Exit", null, delegate { ExitSafely(); });
             StudioMenu.Apply(menu,settings.LightTheme,Color.FromArgb(unchecked((int)0xff000000) | settings.AccentRgb));
@@ -315,13 +322,14 @@ namespace VRMogger
             }
             if (!candidate.ShareMedia) StopMedia();
             lastTrigger = null; settings = candidate; controller.Configure(settings);
+            connection = MonitorSessions.CheckTargets(settings,displays); shownStatus = null;
             StudioMenu.Apply(tray.ContextMenuStrip,settings.LightTheme,Color.FromArgb(unchecked((int)0xff000000) | settings.AccentRgb));
             if (setupNeeded)
             {
                 setupNeeded = false;
                 lock (controller) { string error; if (!controller.SetPaused(false, clock.ElapsedMilliseconds, out error)) Report(error); }
             }
-            lastError = null; Schedule(); store.Log(settings, "Settings saved."); return null;
+            lastError = null; UpdateStatus(); store.Log(settings, "Settings saved."); return null;
         }
         private int PrepareUpdate(bool close)
         {
@@ -371,9 +379,14 @@ namespace VRMogger
             {
                 using (dashboard = new SettingsForm(settings, displays, SaveSettings, icon, offerTour, lastTrigger))
                 {
-                    dashboard.TestRequested = TestMode;
-                    UpdateStatus();
-                    offerTour = false; dashboard.ShowDialog();
+                    dashboard.TestRequested = TestMode; dashboard.RefreshConnections = RefreshConnections;
+                    RefreshConnections();
+                    dashboard.WelcomeDismissed = delegate {
+                        offerTour = false;
+                        try { FirstLaunch.RememberWelcome(store.DirectoryPath); }
+                        catch (Exception ex) { if (!IsFileReadError(ex)) throw; store.Log(settings,"Welcome preference: " + ex.Message); }
+                    };
+                    dashboard.ShowDialog();
                 }
             }
             finally { dashboard = null; settingsOpen = false; }
@@ -393,20 +406,28 @@ namespace VRMogger
             lastError = message; lastErrorAt = clock.ElapsedMilliseconds;
             if (tray != null) tray.ShowBalloonTip(6000, "VR Mogger", message, ToolTipIcon.Warning);
         }
+        private void RefreshConnections()
+        {
+            if (closing || ending) return;
+            connection = MonitorSessions.CheckTargets(settings,displays);
+            UpdateStatus();
+        }
         private void UpdateStatus()
         {
             if (tray == null || closing || ending) return;
             Schedule();
-            string status = controller.Status;
+            AutomationStatus state = controller.Describe(setupNeeded,settings.Triggers.Count > 0,connection);
+            string status = state.Summary;
             if (dashboard != null && !dashboard.IsDisposed)
             {
-                dashboard.SetStatus(setupNeeded ? "Setup required" : status);
+                dashboard.SetStatus(state);
                 dashboard.SetTestAvailable(!controller.HasSession && !controller.RecoveryNeedsAttention && !ending);
             }
             if (shownStatus != status)
             {
                 shownStatus = status;
                 statusItem.Text = status;
+                statusItem.ForeColor = SystemInformation.HighContrast ? SystemColors.MenuText : state.Ink(settings.LightTheme);
                 string tip = "VR Mogger - " + status;
                 tray.Text = tip.Substring(0, Math.Min(63, tip.Length));
             }
