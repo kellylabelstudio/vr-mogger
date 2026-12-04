@@ -1,0 +1,76 @@
+VR MOGGER 1.7.0-beta.2
+Kelly Label Studio x MK2XX2
+
+1. Installed copy: run the new Setup EXE and click Update. Leave setup
+   open while it waits for an active session to restore. A running 1.4
+   or older copy needs a one-time Exit from its tray menu.
+   Upgrading from 1.3 with a String.Split warning? Keep config.ini and
+   recovery.ini. This version reads both files in place.
+2. Portable copy: exit the old copy, replace its EXE, then run
+   VRMogger.exe. No administrator rights are needed.
+3. On a fresh install, the app sets up the primary monitor for VRChat and
+   Beat Saber. On the first dashboard, choose Take the quick tour or
+   I’ll look around myself. Replay the tour later from Appearance.
+4. In Display, select a game above its artwork to see its display profile.
+   Test this mode tries it on the selected monitor. Keep on desktop
+   accepts it. Revert or wait ten seconds to restore your prior mode.
+   In Games, try individual overrides with Test game mode.
+5. The sun/moon button changes theme. In Appearance, pick one of 16
+   accent swatches or open Custom color. Tab to the swatches and use
+   the arrow keys to select a preset. Choose a visual profile below.
+   Low skips game art and motion, Balanced is the
+   default, and High makes on-demand motion smoother.
+   Custom lets you mix artwork, transitions, flyby and smoothness.
+   Save keeps the current page visible. Launching the EXE opens the
+   dashboard. The tray-at-sign-in option applies to Windows login.
+6. Games can target different monitors. Assign a monitor per game
+   and choose its resolution and refresh rate. Pin a mode on Display.
+   Games > Import from Steam finds installed titles. Games > Artwork
+   lets you set a local banner and logo separately.
+7. For VRChat now-playing text, enable OSC in VRChat's Action Menu
+   (OSC > Enabled). Enable Share the playing title and artist under
+   Preferences and save. Playing media, including browser tracks, can
+   appear in your VRChat chatbox. It starts off.
+8. Preferences includes export, import and an on-demand update check.
+
+The app changes the desktop monitor assigned to each game. It does not
+change headset resolution and does not guarantee higher VR FPS.
+
+Each monitor restores after its last watched game closes and its own
+delay elapses. Leave "Restore the mode captured before gaming" checked to
+return to that session's actual starting mode. A custom restore mode is
+also available.
+
+The dashboard and tray show the same automation status. Green means
+Ready. Red means Not ready. Yellow means Action required. Read the reason
+next to the label or in the tray menu. Blue describes a running session.
+
+Controls near the Windows clock:
+  Settings: change monitors, games, modes, delay, and startup preferences.
+  Restore desktop now: restore immediately; current games stay suppressed
+    until all matching games close.
+  Pause automation: restore and temporarily stop automatic switching.
+  Exit: restore the display before quitting.
+  Ctrl+Alt+F9: switch manually / restore. Manual mode holds until restored.
+
+Settings changed during a session apply to the next session.
+
+If a monitor is disconnected, reconnect it. The app never substitutes a
+different primary display for a missing saved monitor. If a driver update
+changes its identity, use Settings to select the intended monitor again.
+
+After a crash or forced exit, the next launch offers to restore the saved
+session. Per-monitor recovery files stay in %AppData%\VRMogger.
+Settings stay in %AppData%\VRMogger\config.ini, including for portable use.
+
+This beta is unsigned. Windows may show an unrecognized-publisher warning.
+Check the source and SHA256SUMS.txt from the same build. A warning alone
+does not establish safety. Do not disable Windows protection.
+
+Source, feedback and updates:
+https://github.com/kellylabelstudio/vr-mogger
+
+Free beta. Optional donations will be linked only when an official
+destination is configured. No payment account is needed to use the app.
+
+MIT license: see LICENSE. Detailed documentation: README.md.
