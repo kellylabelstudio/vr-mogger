@@ -1184,6 +1184,8 @@ internal static class SessionTests
                 Equal("Turn off",option.Text);
                 Assert(option.Width-2*option.Font.Height-12 >= TextRenderer.MeasureText(option.Text,option.Font).Width,
                     "Secondary display switch caption would wrap");
+                Assert(option.Parent.ClientRectangle.Contains(option.Bounds),"Secondary display toggle clipped by its row");
+                CheckControls(form,form.RectangleToScreen(form.ClientRectangle));
                 option.Checked=true; Application.DoEvents();
                 for (int i=0;i<10;i++) { Thread.Sleep(20); Application.DoEvents(); }
                 string output = Environment.GetEnvironmentVariable("VRMOGGER_TEST_OUTPUT") ?? Path.GetDirectoryName(Application.ExecutablePath);
