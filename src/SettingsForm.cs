@@ -412,9 +412,9 @@ namespace VRMogger
             TableLayoutPanel display = monitorCard = Card(); display.Name = "MonitorCard";
             monitorBox = Choice("Target monitor");
             Button refresh = ActionButton("Refresh", delegate { RefreshMonitors(); if (RefreshConnections != null) RefreshConnections(); });
-            Push(display,Line(SectionHeading("Target monitor",0),refresh),12);
-            Push(display,StudioChoice.Field(monitorBox),14);
-            monitorStatus = LabelFor("", false); Push(display, monitorStatus, 6);
+            Push(display,Line(SectionHeading("Target monitor",0),refresh),18);
+            Push(display,StudioChoice.Field(monitorBox),24);
+            monitorStatus = LabelFor("", false); Push(display, monitorStatus, 11);
             desktopReadout = LabelFor("",true); desktopReadout.Name = "CurrentDesktop";
             otherDisplaysButton = ActionButton("Other displays",delegate { EditDisplays(true); });
             otherDisplaysButton.Name="OtherDisplays"; otherDisplaysButton.Visible=false;

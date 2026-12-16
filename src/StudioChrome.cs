@@ -235,7 +235,7 @@ namespace VRMogger
         // Give the table an ordinary panel with the full height of the native edit surface.
         internal static Panel Field(ComboBox choice)
         {
-            Panel row = new Panel { Dock = DockStyle.Top, Margin = Padding.Empty, TabStop = false };
+            Panel row = new Panel { Width = 1, Dock = DockStyle.Top, Margin = Padding.Empty, TabStop = false };
             choice.Dock = DockStyle.Top;
             row.Controls.Add(choice);
             EventHandler measure = delegate {

@@ -9,6 +9,8 @@ namespace VRMogger
     internal sealed class ModePicker : TableLayoutPanel
     {
         private readonly ComboBox resolution, rate;
+        private readonly Label resolutionCaption;
+        private readonly Panel resolutionField, rateField;
         private readonly bool inherit;
         private bool filling, available = true;
         private readonly Dictionary<string,List<DisplayMode>> rates = new Dictionary<string,List<DisplayMode>>();
@@ -22,17 +24,19 @@ namespace VRMogger
             Name = name; inherit = allowDefault; AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink; Margin = Padding.Empty;
             ColumnCount = 2; RowCount = 2;
             RowStyles.Add(new RowStyle(SizeType.AutoSize)); RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            ColumnStyles.Add(new ColumnStyle(SizeType.Percent,63));
-            ColumnStyles.Add(new ColumnStyle(SizeType.Percent,37));
+            ColumnStyles.Add(new ColumnStyle(SizeType.Percent,60));
+            ColumnStyles.Add(new ColumnStyle(SizeType.Percent,40));
             resolution = Box(name + " resolution"); rate = Box(name + " refresh rate");
             rate.FormattingEnabled = true;
             rate.Format += delegate(object sender,ListControlConvertEventArgs e) {
                 DisplayMode mode = e.ListItem as DisplayMode; e.Value = mode == null ? "Auto" : mode.Refresh > 1 ? mode.Refresh + " Hz" : "Default Hz";
             };
-            Controls.Add(Caption("Resolution",0),0,0); Controls.Add(Caption("Refresh rate",12),1,0);
-            Panel rateField = StudioChoice.Field(rate);
+            resolutionCaption = Caption("Resolution",0);
+            Controls.Add(resolutionCaption,0,0); Controls.Add(Caption("Refresh rate",12),1,0);
+            resolutionField = StudioChoice.Field(resolution);
+            rateField = StudioChoice.Field(rate);
             rateField.Margin = new Padding(12,0,0,0);
-            Controls.Add(StudioChoice.Field(resolution),0,1); Controls.Add(rateField,1,1);
+            Controls.Add(resolutionField,0,1); Controls.Add(rateField,1,1);
             resolution.SelectedIndexChanged += delegate {
                 if (filling) return;
                 FillRates(SelectedMode); NotifyChange();
@@ -40,6 +44,17 @@ namespace VRMogger
             rate.SelectedIndexChanged += delegate { if (!filling) NotifyChange(); };
             resolution.SelectionChangeCommitted += EditedByUser; rate.SelectionChangeCommitted += EditedByUser;
         }
+        public override Size GetPreferredSize(Size proposed)
+        {
+            Size preferred = base.GetPreferredSize(proposed);
+            if (rateField == null) return preferred;
+            // During nested table measurement WinForms can propose a one-pixel width and
+            // count the caption once per word or letter. Both captions occupy one row.
+            int labelHeight = resolutionCaption.GetPreferredSize(Size.Empty).Height + resolutionCaption.Margin.Vertical;
+            int fieldsHeight = Math.Max(resolutionField.Height,rateField.Height);
+            return new Size(preferred.Width,labelHeight + fieldsHeight);
+        }
+
         internal static Label Caption(string title,int indent)
         { return new Label { Text = title, AutoSize = true, Tag = "muted", Margin = new Padding(indent,0,0,6) }; }
         private static ComboBox Box(string label)
