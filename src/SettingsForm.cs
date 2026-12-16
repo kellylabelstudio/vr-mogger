@@ -470,6 +470,8 @@ namespace VRMogger
                     {
                         string id=target.Id;
                         CheckBox option=Check("Turn off",draft.OffDisplays.Contains(id));
+                        // Reserve the entire label plus the switch track in the trailing table column.
+                        option.MinimumSize=new Size(TextRenderer.MeasureText(option.Text,Font).Width+2*Font.Height+Pixels(24),Pixels(30));
                         option.Name="OffDisplay"+index; option.AccessibleName="Turn off "+label+" in Mog Mode";
                         option.CheckedChanged+=delegate {
                             if (option.Checked) draft.OffDisplays.Add(id); else draft.OffDisplays.Remove(id);
