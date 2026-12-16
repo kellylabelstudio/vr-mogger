@@ -31,12 +31,9 @@ namespace VRMogger
                 using (System.IO.Stream stream = typeof(ModePreview).Assembly.GetManifestResourceStream("VRMogger.Visor.jpg"))
                 using (Image original = Image.FromStream(stream))
                 {
-                    studio = new Bitmap(896,504,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-                    using (Graphics g = Graphics.FromImage(studio))
-                    {
-                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        g.DrawImage(original,0,0,896,504);
-                    }
+                    // Packaged at its display resolution so the UI thread never decodes the full master.
+                    studio = new Bitmap(original.Width,original.Height,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                    using (Graphics g = Graphics.FromImage(studio)) g.DrawImageUnscaled(original,0,0);
                 }
             }
             UpdateSurface();

@@ -14,6 +14,8 @@ namespace VRMogger
         private bool suppressUntilClosed;
         private bool triggerRunning;
         private long? restoreDue, testDeadline;
+        internal bool HasCustomRestore { get { return record != null && !record.OriginalMode.Equals(record.RestoreMode); } }
+        internal DisplayMode PendingRestore { get { return record.RestoreMode; } }
         internal bool Testing { get { return testDeadline.HasValue; } }
         internal int TestSecondsLeft(long now)
         { return Testing ? (int)Math.Max(0,(testDeadline.Value - now + 999) / 1000) : 0; }
@@ -24,6 +26,8 @@ namespace VRMogger
         public const long RetryMilliseconds = 10000;
         public event Action<string> Error;
         public event Action Changed;
+        internal Action<Settings> BeforeApply;
+        internal Func<string> BeforeRestore;
         public bool HasSession { get { return record != null; } }
         public bool IsActive { get { return active; } }
         public bool IsPaused { get { return paused; } }
@@ -129,7 +133,14 @@ namespace VRMogger
             try { recovery.Save(pending); }
             catch (Exception ex) { error = "No display settings changed: could not save recovery data. " + ex.Message; retryAt = now + RetryMilliseconds; return false; }
             record = pending;
-            if (!displays.TryApply(settings.DisplayId, gameMode, out error))
+            bool applied = false;
+            try
+            {
+                if (BeforeApply != null) BeforeApply(settings);
+                applied = displays.TryApply(settings.DisplayId,gameMode,out error);
+            }
+            catch (Exception ex) { error = ex.Message; }
+            if (!applied)
             {
                 string applyError = error;
                 // Applying may have partly changed a driver. Restore the captured mode, not a custom preset.
@@ -199,12 +210,14 @@ namespace VRMogger
             error = null;
             if (record == null) { if (recoveryBlocked) error = "Resolve the unreadable recovery record first."; return !recoveryBlocked; }
             testDeadline = null; active = false; manualHold = false; restoreDue = null;
+            string layoutError = BeforeRestore == null ? null : BeforeRestore();
             DisplayMode current;
             if (!displays.TryGetCurrent(record.DisplayId, out current, out error) ||
                 (!current.Equals(record.RestoreMode) && !displays.TryApply(record.DisplayId, record.RestoreMode, out error)))
             {
                 retryAt = now + RetryMilliseconds; Notify(); return false;
             }
+            if (layoutError != null) { error=layoutError; retryAt=now+RetryMilliseconds; Notify(); return false; }
             // Do not forget the snapshot if clearing it fails. Retry without switching again.
             try { recovery.Clear(); }
             catch (Exception ex) { error = "Display restored, but recovery data could not be cleared. " + ex.Message; retryAt = now + RetryMilliseconds; Notify(); return false; }

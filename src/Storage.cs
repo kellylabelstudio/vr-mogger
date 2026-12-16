@@ -72,6 +72,8 @@ namespace VRMogger
                 }
             foreach (var pair in v)
             {
+                if (!portable && pair.Key.StartsWith("OffDisplay.",StringComparison.OrdinalIgnoreCase))
+                    settings.OffDisplays.Add(AtomicFile.Decode(pair.Value));
                 if (!pair.Key.StartsWith("Favorite.",StringComparison.OrdinalIgnoreCase)) continue;
                 int cut = pair.Value.IndexOf('|');
                 if (cut < 1) throw new FormatException("Invalid favorite display mode.");
@@ -136,6 +138,9 @@ namespace VRMogger
                 b.AppendLine("Favorite." + i + "=" + AtomicFile.Encode(pin.DisplayId) + "|" + pin.Mode.Serialize());
             }
             b.AppendLine("Accent=" + settings.AccentRgb.ToString("X6", CultureInfo.InvariantCulture));
+            int offIndex = 0;
+            foreach (string id in settings.OffDisplays)
+                b.AppendLine("OffDisplay."+(offIndex++)+"="+AtomicFile.Encode(id));
             b.AppendLine("PreferGameArt=" + settings.PreferGameArt);
             b.AppendLine("DownloadArt=" + settings.DownloadArt);
             b.AppendLine("VisualProfile=" + settings.Visuals);

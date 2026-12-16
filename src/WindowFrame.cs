@@ -45,6 +45,13 @@ namespace VRMogger
             return tools;
         }
 
+        protected override void SetClientSizeCore(int width,int height)
+        {
+            // The entire HWND is client area. Avoid adding the stock caption and borders a second time.
+            if (integrated && IsHandleCreated) Size = new Size(width,height);
+            else base.SetClientSizeCore(width,height);
+        }
+
         private void ToggleZoom()
         { WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; }
 

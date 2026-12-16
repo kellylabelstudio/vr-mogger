@@ -20,6 +20,10 @@ namespace VRMogger
         }
         private readonly IDisplayService displays;
         private readonly string folder;
+        internal readonly OtherDisplays Other;
+        private Settings configured;
+        private string customTarget;
+        private DisplayMode customMode;
         private readonly List<Slot> slots = new List<Slot>();
         internal GameWatcher.ProcessScan Scan { get; private set; }
         private readonly Func<Slot,string> matchGame;
@@ -31,7 +35,7 @@ namespace VRMogger
         internal bool IsPaused { get; private set; }
         internal IEnumerable<Slot> Slots { get { return slots.ToArray(); } }
         internal bool HasSession { get { return slots.Exists(s => s.Session.HasSession); } }
-        internal bool RecoveryNeedsAttention { get { return slots.Exists(s => s.Session.RecoveryNeedsAttention); } }
+        internal bool RecoveryNeedsAttention { get { return Other.NeedsRecovery || slots.Exists(s => s.Session.RecoveryNeedsAttention); } }
         internal AutomationStatus Describe(bool setupNeeded,bool hasGames,AutomationStatus connection)
         {
             if (RecoveryNeedsAttention) return AutomationStatus.Recovery;
@@ -74,9 +78,10 @@ namespace VRMogger
             }
             catch (Exception) { return AutomationStatus.DisplayError; }
         }
-        internal MonitorSessions(IDisplayService displayService,string directory)
+        internal MonitorSessions(IDisplayService displayService,string directory,IOutputControl outputs=null)
         {
             displays = displayService; folder = directory; matchGame = Match;
+            Other = new OtherDisplays(displayService,directory,outputs ?? new WindowsOutputs());
             if (!Directory.Exists(folder)) return;
             List<string> paths = new List<string>(Directory.GetFiles(folder,"monitor-*.recovery"));
             string legacy = Path.Combine(folder,"recovery.ini");
@@ -91,6 +96,36 @@ namespace VRMogger
         private Slot Add(string id,string path)
         {
             Slot slot = new Slot { Id = id, Session = new SessionController(displays,new FileRecoveryStore(path)) };
+            slot.Session.BeforeApply = delegate(Settings next) {
+                if (trial != null || Other.Pending || configured == null || configured.OffDisplays.Count == 0 ||
+                    slots.Exists(s=>s!=slot && s.Session.HasSession)) return;
+                try { Other.Begin(configured,next.DisplayId); }
+                catch (Exception ex)
+                {
+                    if (Other.Pending) throw;
+                    if (Error != null) Error("Extra screens stayed on. " + ex.Message);
+                }
+            };
+            slot.Session.BeforeRestore = delegate {
+                if (!Other.Pending) return null;
+                if (slots.Exists(s=>s!=slot && s.Session.IsActive))
+                {
+                    // A custom preset on the default display may finish before a second session.
+                    // Reapply it after restoring the original arrangement on the final exit.
+                    if (slot.Session.HasCustomRestore)
+                    { customTarget=slot.Id; customMode=slot.Session.PendingRestore; }
+                    return null;
+                }
+                string error;
+                if (!Other.Restore(out error)) return error;
+                if (customTarget!=null && !string.Equals(customTarget,slot.Id,StringComparison.OrdinalIgnoreCase))
+                {
+                    string target=customTarget; customTarget=null;
+                    if (!displays.TryApply(target,customMode,out error) && Error!=null) Error(error);
+                }
+                customTarget=null;
+                return null;
+            };
             slot.Session.Changed += delegate { if (Changed != null) Changed(); };
             slot.Session.Error += delegate(string message) { if (Error != null) Error(message); };
             slots.Add(slot);
@@ -108,6 +143,7 @@ namespace VRMogger
         }
         internal void Configure(Settings settings)
         {
+            configured = settings;
             Scan = new GameWatcher.ProcessScan(settings);
             foreach (Slot slot in slots) { slot.Profile = null; slot.WatchFailed = false; slot.Session.ClearEntryFailure(); slot.Watcher.Dispose(); }
             foreach (string game in settings.Triggers)
@@ -128,6 +164,7 @@ namespace VRMogger
         private string Match(Slot slot) { return slot.Watcher.Match(slot.Profile,slot.Session.IsActive,Scan); }
         internal string Poll(bool watch,long now,Func<Slot,string> match)
         {
+            if (Other.AwaitingDecision) return null;
             string first = null;
             foreach (Slot slot in slots)
             {
@@ -149,7 +186,10 @@ namespace VRMogger
             return false;
         }
         internal bool TryEnter(Settings settings,bool manual,long now,out string error)
-        { return ForDisplay(settings.DisplayId).Session.TryEnter(settings,manual,now,out error); }
+        {
+            if (Other.NeedsRecovery) { error="Resolve other display recovery first."; return false; }
+            return ForDisplay(settings.DisplayId).Session.TryEnter(settings,manual,now,out error);
+        }
         internal bool BeginTest(string id,DisplayMode mode,Func<long> now,out string error)
         {
             if (HasSession || RecoveryNeedsAttention) { error = "Finish the current session first."; return false; }
@@ -163,8 +203,13 @@ namespace VRMogger
         private delegate bool Apply(SessionController c,out string error);
         private bool Each(Apply apply,out string error)
         {
+            if (Other.AwaitingDecision) { error=null; return true; }
             List<string> failures = new List<string>();
             foreach (Slot slot in slots) { string issue; if (!apply(slot.Session,out issue)) failures.Add(issue); }
+            if (Other.Pending && !HasSession)
+            {
+                string issue; if (!Other.Restore(out issue)) failures.Add(issue);
+            }
             error = string.Join(Environment.NewLine,failures.ToArray()); return failures.Count == 0;
         }
         internal bool SetPaused(bool paused,long now,out string error)

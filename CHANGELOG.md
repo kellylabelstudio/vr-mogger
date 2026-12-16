@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.0-beta.4
+
+- Combine theme and window controls in a draggable header. Refresh the dashboard typography, section icons, spacing and game preview.
+- Add a static headset illustration to High. Keep local game artwork overrides and provide a switch to prefer Steam art.
+- Add opt-in temporary disconnection of selected secondary displays for game sessions. Protect the primary and game targets. Recover the arrangement on final exit and prompt after an interruption.
+- Keep display choices local and skip all layout changes during ten-second mode tests.
+
 ## 1.7.0-beta.3
 
 - Move the game picker to the header, refresh the light and OLED themes, and compare resolutions with a scaled display diagram when game artwork is unavailable.

@@ -18,8 +18,8 @@ Kelly Label Studio x MK2XX2
 5. The sun/moon button changes theme. In Appearance, pick one of 16
    accent swatches or open Custom color. Tab to the swatches and use
    the arrow keys to select a preset. Choose a visual profile below.
-   Low skips game art and motion, Balanced is the
-   default, and High makes on-demand motion smoother.
+   Balanced is the default. High shows the new headset artwork.
+   Low skips game art and motion.
    Custom lets you mix artwork, transitions, flyby and smoothness.
    Save keeps the current page visible. Launching the EXE opens the
    dashboard. The tray-at-sign-in option applies to Windows login.
@@ -27,6 +27,10 @@ Kelly Label Studio x MK2XX2
    and choose its resolution and refresh rate. Pin a mode on Display.
    Games > Import from Steam finds installed titles. Games > Artwork
    lets you set a local banner and logo separately.
+   Display > Other displays lets you temporarily disconnect extra
+   monitors while playing. Choose Done and Save changes. Windows can
+   move open windows. The last session reconnects the screens on exit.
+   Use Restore desktop now in the tray or Win+P > Extend if needed.
 7. For VRChat now-playing text, enable OSC in VRChat's Action Menu
    (OSC > Enabled). Enable Share the playing title and artist under
    Preferences and save. Playing media, including browser tracks, can

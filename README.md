@@ -6,7 +6,7 @@ A Windows tray app that applies a resolution and refresh rate per game and monit
 
 ## Beta status
 
-Version **1.7.0-beta.4** brings the game picker into the Display header, compares desktop and game resolutions at the same scale when artwork is unavailable, and shares process checks between monitors. The 16 accent swatches and custom colors are still in Appearance. A fresh install or the first dashboard opened after upgrading from a version before 1.7 offers **Take the quick tour** and **I’ll look around myself**. Either choice is remembered locally. You can replay the tour from Appearance.
+Version **1.7.0-beta.4** adds a single window header, a new High profile and optional control of extra displays. To see the headset artwork, select **Appearance → Visual profile → High** and choose **Save changes**. Balanced remains the default. A fresh install or the first dashboard opened after upgrading from a version before 1.7 offers **Take the quick tour** and **I’ll look around myself**. Either choice is remembered locally. You can replay the tour from Appearance.
 
 ## Use it
 
@@ -20,6 +20,14 @@ Use **Only trigger when SteamVR is running** if you want to avoid triggering for
 **Ctrl+Alt+F9** toggles manual Mog Mode and desktop restoration. Manual Mog Mode stays active until restored. Manually restoring while games are running suppresses automatic switching until they all close. The tray also provides **Pause automation**, **Switch**, **Restore**, and **Settings**.
 
 In **Games**, choose a target monitor or inherit the default. The resolution picker filters the adjacent refresh-rate picker to combinations offered by the driver. Games on different monitors switch and restore independently. Games sharing one monitor keep its first active mode until all of them close. If two games start together on the same monitor, list order breaks the tie. Secondary targets restore their captured mode. Pin a supported mode under **Display → Pin to tray**, then save.
+
+### Other displays
+
+On an extended desktop, open **Display → Other displays**. Choose the secondary screens to turn off in Mog Mode, select **Done**, then **Save changes**. All screens stay on by default. Saving and ten-second mode tests leave the layout alone. The preference stays on this PC.
+
+When the first automatic or manual session starts, VR Mogger asks Windows to disconnect only the selected screens. Windows can move their open windows. A monitor may go into standby after losing its signal. Its power button and brightness settings are unchanged. The primary, default, active and assigned game monitors stay on. Mirrored layouts and screens without a stable identity are skipped.
+
+VR Mogger requests the original arrangement back when the last session ends, including its restore delay. Pause, **Restore desktop now** and a normal tray exit also request restoration. If the PC restarts or the app stops unexpectedly, a marker prompts you to restore the Windows saved arrangement on relaunch. This can differ from a temporary layout. Cancel leaves recovery pending and blocks automatic switching. Reconnect missing displays and try **Restore desktop now** or use **Win+P → Extend** to recover manually.
 
 **Games → Import from Steam** reads Steam’s installed manifests across local libraries when clicked. It lists recognized VR titles first. Use **Show other installed Steam games** for a title missing from SteamVR’s index. For an unfamiliar game, choose its actual executable in the game folder. Check the selections and save.
 
@@ -40,18 +48,20 @@ The footer shows a reason alongside the status when space permits. Hover over th
 
 ## Artwork and appearance
 
-The sun and moon switch between OLED black and light themes. Switch-style settings support the keyboard. **Appearance → Visual profile** controls only the open dashboard.
+The sun and moon switch between OLED black and light themes. Drag an empty part of the header to move the window or double-click to maximize and restore. The window buttons sit beside the theme switch. Windows high contrast retains the system title bar. Switch-style settings support the keyboard. **Appearance → Visual profile** controls only the open dashboard.
 
 | Profile | Game artwork | Motion |
 | --- | --- | --- |
 | Low | Static brand image, no game artwork loading or downloading | Instant changes |
 | Balanced (default) | Local and cached art, with downloads controlled by your switch | Short transitions and an optional flyby |
-| High | Same artwork limits and download preference | More frequent redraws during short transitions and the optional flyby |
+| High | Built-in headset image or custom artwork. Enable **Use Steam artwork** for game banners | More frequent redraws during short transitions and the optional flyby |
 | Custom | Independent artwork switch | Separate switches for interface transitions, flyby and smoother motion |
 
 Windows reduced-motion preferences take priority. Each profile uses the same tray watcher and display recovery. The optional media watcher runs only when sharing is enabled. Profiles are selected manually and saved with **Save changes**.
 
-Choose a game above the Display banner. VR Mogger looks for a wide hero and logo in Steam's local artwork files, including per-app hash folders. If needed, it downloads still artwork for just that game. Browsing to a Steam executable matches the installation manifest even when its filename differs from the game title. An exact store-title lookup handles other names. An ambiguous match keeps the fallback. Use **Games → Artwork** to link a Steam App ID or choose a local PNG or JPEG banner and logo independently. Move or remove the file and automatic artwork takes over. Each chosen file can be up to 3 MiB and 6 megapixels. Choose **Use automatic artwork** to clear the local overrides.
+High loads the static illustration only on the visible Display page and releases its bitmap on page change or minimize. A custom banner or logo takes precedence.
+
+For Steam artwork, choose a game above the Display banner. VR Mogger looks for a wide hero and logo in Steam's local artwork files, including per-app hash folders. If needed, it downloads still artwork for just that game. Browsing to a Steam executable matches the installation manifest even when its filename differs from the game title. An exact store-title lookup handles other names. An ambiguous match keeps the fallback. Use **Games → Artwork** to link a Steam App ID or choose a local PNG or JPEG banner and logo independently. Move or remove the file and automatic artwork takes over. Each chosen file can be up to 3 MiB and 6 megapixels. Choose **Use automatic artwork** to clear the local overrides.
 
 **Artwork → Match accent to game** samples 96 points from the visible banner once and previews its dominant color. **Appearance** includes 16 solid color swatches and a full RGB picker under **Custom color…**. The current preset has a checkmark. Hover for a color name and hex value, or tab to the palette and use the arrow keys. The accent follows the navigation, save button, preview labels and offline banner. Text contrast adapts to your choice. **Look up game titles and download missing Steam artwork** controls online access. Online lookups send the App ID or the selected game's basename-derived title to Steam. The app can use local or previously downloaded artwork offline.
 
@@ -61,7 +71,7 @@ In VRChat, open the Action Menu and enable OSC under **OSC → Enabled**. In VR 
 
 ## Backups and updates
 
-**Preferences → Export saved settings** creates a portable INI backup. **Import settings** loads it into the dashboard for review. Select the connected monitors and save. This PC keeps its startup and chatbox consent. Local artwork files and paths stay on their original PC. **Check for updates** compares published GitHub releases, including numbered betas, with this build. Open the offered release page to download the installer. The app checks only when clicked.
+**Preferences → Export saved settings** creates a portable INI backup. **Import settings** loads it into the dashboard for review. Select the connected monitors and save. This PC keeps its startup, secondary display and chatbox preferences. Local artwork files and paths stay on their original PC. **Check for updates** compares published GitHub releases, including numbered betas, with this build. Open the offered release page to download the installer. The app checks only when clicked.
 
 ## During play
 
@@ -87,7 +97,7 @@ Before a display change, VR Mogger saves the original width, height, and integer
 
 After a crash, forced termination, or power loss, restoration cannot run immediately. On the next launch, the app asks whether to restore the unfinished session or retain the current mode. If a saved monitor cannot be found, the app does not substitute the primary monitor.
 
-The app uses monitor interface identities when available. Some virtual drivers only expose adapter identities; a driver reinstall or topology change can require selecting the monitor again. Width, height, and integer refresh are the scope of restoration; the app does not manage HDR, color profiles, desktop topology, or headset settings. Driver-reported fractional refresh rates may be rounded by the Win32 mode API.
+The app uses monitor interface identities when available. Some virtual drivers only expose adapter identities; a driver reinstall or topology change can require selecting the monitor again. Mode switching changes width, height and integer refresh. Only the optional Other displays feature changes the Windows desktop arrangement. The app leaves HDR, color profiles and headset settings alone. Driver-reported fractional refresh rates may be rounded by the Win32 mode API.
 
 Existing v1 `config.ini` game names, modes, delay, and startup preferences are read on upgrade. The monitor picker must be saved on first upgrade. Original-mode restoration is enabled by default; the old desktop preset is retained as an optional custom mode.
 
@@ -98,6 +108,8 @@ On Windows, open PowerShell in this repository and run:
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
+
+You can also extract the source ZIP on Windows and double-click **Build-Portable.cmd**. It runs the same build and tests, then opens the `dist` folder on success. The build does not install or launch the tray app. A system policy restricting PowerShell scripts may require a trusted development environment.
 
 The script uses the Windows .NET Framework C# compiler, runs the regression tests, and produces the executable and portable ZIP in `dist`. There are no NuGet dependencies. To also build the installer, install the official [NSIS tool](https://nsis.sourceforge.io/) on the build computer, then run:
 
@@ -114,5 +126,7 @@ This beta is free and open source. Feedback, reproducible bug reports, and contr
 Optional donations can support development once an official donation destination is configured. No payment or donation account is created by installing the app.
 
 ## License
+
+The dashboard bundles Mogger Sans, a subset of DM Sans in two static weights. Its [SIL Open Font License](assets/DM-Sans-OFL.txt) is also embedded in the executable. The fonts are private to the app.
 
 [MIT](LICENSE). You may use, modify, redistribute, and sell copies subject to the license notices. Open source does not grant rights to claim that modified builds are official Kelly Label Studio or MK2XX2 releases.

@@ -17,6 +17,14 @@ Before a public release, test on a Windows 11 machine with the monitor modes alr
 11. **Usability:** try both themes, Compare desktop, Flyby, the game quick-add buttons and keyboard-only editing. Confirm preview and Cancel leave settings and physical modes untouched. Also check Settings at 100%, 125%, 150%, and 200% display scaling, including moving it between different-DPI displays. Verify keyboard navigation, the clipped debug checkbox from v1 is resolved, and all buttons are reachable.
 12. **Install/uninstall:** install without elevation, enable startup, sign out/in, and check one app instance starts. Exit, uninstall, and verify the shortcut/startup entry is removed while settings/recovery are retained. Check upgrade refuses to overwrite a running app.
 
+## High profile and secondary display checks
+
+- Verify header dragging, double-click, minimize, maximize, restore and close at multiple DPI settings including a monitor with a negative desktop origin. Confirm the taskbar remains visible when maximized. Check that Windows high contrast uses its native caption.
+- In High, change themes, minimize, return, switch pages, choose local artwork and toggle Steam artwork. Verify the visor remains a still image while idle. Compare the same session with the window closed and minimized.
+- Start with no secondary screens opted in. Save one on an extended desktop. Confirm the primary, default and per-game targets stay available. A mode test must leave every screen connected. Try a duplicate desktop and an adapter without a stable identity.
+- With two games on separate targets, verify reconnection after the final delay. Check rotation, arrangement, custom desktop mode and refresh. Repeat with Pause, Restore desktop now and Exit. Test a refused switch, unplug and replug, then a new monitor. No unrelated monitor should be detached.
+- In a controlled interrupted session, check Yes, No and Cancel on separate launches. Cancel must keep both records and avoid changes on poll or quit. Verify Win+P and Windows Display settings can recover the extended desktop.
+
 ## Resource and VR measurements
 
 After startup settles, run `tools/Measure-VRMogger.ps1` with the dashboard closed. Repeat during a sustained game session and after restoration. Record the sampled working set, private memory and one-core CPU average. Check the five-second idle detection interval and verify the SteamVR-only gate after closing and restarting the runtime. Compare the same VR scene and graphics settings with the app idle and with a selected lower desktop mode. Record GPU/CPU frame times and headset refresh. Do not equate executable file size with RAM, or a lower desktop resolution with guaranteed headset FPS gains.

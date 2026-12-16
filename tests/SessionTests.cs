@@ -25,7 +25,7 @@ internal static class SessionTests
         public IList<DisplayTarget> GetDisplays()
         {
             List<DisplayTarget> result = new List<DisplayTarget>();
-            foreach (string id in Current.Keys) result.Add(new DisplayTarget(id, id == "laptop" ? "DISPLAY1" : "DISPLAY2", id, id == "laptop"));
+            foreach (string id in Current.Keys) result.Add(new DisplayTarget(id, id == "laptop" ? "DISPLAY1" : id == "external" ? "DISPLAY2" : "DISPLAY3", id, id == "laptop"));
             return result;
         }
         public IList<DisplayMode> GetModes(string id)
@@ -467,6 +467,13 @@ internal static class SessionTests
                     ButtonNamed(form,"WindowClosewindow").PerformClick(); Application.DoEvents(); Assert(!form.Visible,"Close left the form visible");
                 }
             });
+        Test("High settles at idle and drops its bitmap on minimize", HighIdle);
+        Test("Windows path layout and retained desktop paths", DisplayLayout);
+        Test("Only opted-in extra displays disconnect and restore on last exit", ExtraSessions);
+        Test("Trial modes and pinned targets never turn off their own display", ExtraTests);
+        Test("Refused secondary switch rolls back and failed restore keeps recovery", ExtraRecovery);
+        Test("Interrupted display session waits for an explicit recovery answer", ExtraRestart);
+        Test("Secondary screens are local, opt-in and hidden on a single display", ExtraSettings);
         Test("Settings window layout and screenshot", UiScreenshot);
         Test("Dashboard reflows across sizes and keeps the credit and actions visible", ResponsiveDashboard);
         Test("Dashboard preview, quick-add, override, theme and save", DashboardEdits);
@@ -1005,6 +1012,193 @@ internal static class SessionTests
             Equal(0,f.Displays.Writes.Count);
         }
     }
+    private static void HighIdle()
+    {
+        Fixture f=new Fixture(); f.Settings.Visuals=VisualProfile.High;
+        f.Settings.Triggers.Add("VRChat.exe");
+        using (SettingsForm form=new SettingsForm(f.Settings,f.Displays,delegate { return null; },SystemIcons.Application))
+        using (System.Diagnostics.Process process=System.Diagnostics.Process.GetCurrentProcess())
+        {
+            form.Show(); Application.DoEvents();
+            ModePreview hero=(ModePreview)form.Controls.Find("ModePreview",true)[0];
+            int paints=0;
+            hero.Paint+=delegate { paints++; };
+            foreach (FormWindowState state in new[] { FormWindowState.Normal, FormWindowState.Minimized })
+            {
+                form.WindowState=state;
+                for (int i=0;i<10;i++) { Application.DoEvents(); Thread.Sleep(50); }
+                Equal(state==FormWindowState.Normal,hero.HasStudio);
+                paints=0; process.Refresh();
+                TimeSpan start=process.TotalProcessorTime;
+                var sample=System.Diagnostics.Stopwatch.StartNew();
+                while (sample.ElapsedMilliseconds<5000) { Application.DoEvents(); Thread.Sleep(50); }
+                sample.Stop(); process.Refresh();
+                Console.WriteLine("High dashboard {0} | {1} ms | test process CPU {2:F1} ms | preview paints {3}",
+                    state,sample.ElapsedMilliseconds,(process.TotalProcessorTime-start).TotalMilliseconds,paints);
+                // A desktop exposure can cause a few legitimate paints. Continuous rendering cannot.
+                Assert(paints<20,"Unexpected idle rendering loop");
+            }
+            form.WindowState=FormWindowState.Normal; Application.DoEvents();
+            Assert(hero.HasStudio,"Illustration missing on restore");
+        }
+    }
+
+    private sealed class FakeOutputs : IOutputControl
+    {
+        public int Switches, Restores;
+        public Dictionary<string,string> Last;
+        public bool Refuse, FailRestore;
+        public void TurnOff(Dictionary<string,string> devices)
+        {
+            Last=devices; Switches++;
+            if (Refuse) throw new InvalidOperationException("Driver refused the layout");
+        }
+        public void Restore()
+        {
+            Restores++;
+            if (FailRestore) throw new InvalidOperationException("Reconnect your monitor");
+        }
+    }
+
+    private static void DisplayLayout()
+    {
+        Equal(72,Marshal.SizeOf(typeof(DesktopLayout.Route)));
+        Equal(64,Marshal.SizeOf(typeof(DesktopLayout.Mode)));
+        Equal(84,Marshal.SizeOf(typeof(DesktopLayout.SourceName)));
+        DesktopLayout layout=new DesktopLayout(new[] {
+            new DesktopLayout.Route { SourceIndex=0,TargetIndex=2,Target=4 },
+            new DesktopLayout.Route { SourceIndex=1,TargetIndex=3,Target=7 }
+        },new DesktopLayout.Mode[4],new[]{"FIRST","SECOND"});
+        DesktopLayout reduced=layout.Without(new HashSet<string>{"FIRST"});
+        Equal(1,reduced.Sources.Length); Equal("SECOND",reduced.Sources[0]);
+        Assert(layout.Contains(reduced) && !reduced.Contains(layout),"Wrong display retained");
+        foreach (var set in new[] { new HashSet<string>{"FIRST","SECOND"},new HashSet<string>{"MISSING"} })
+        {
+            bool blocked=false;
+            try { layout.Without(set); } catch (InvalidOperationException) { blocked=true; }
+            Assert(blocked,"A missing or last screen was accepted");
+        }
+        Assert(!OtherDisplays.Eligible(new DisplayTarget("adapter:fake","DISPLAY2","Unknown",false),"laptop",new string[0]),"Unstable ID accepted");
+    }
+
+    private static void ExtraSessions()
+    {
+        string dir=TempFolder(); Fixture f=new Fixture(); FakeOutputs outputs=new FakeOutputs();
+        try
+        {
+            f.Displays.Current["side"]=Desktop;
+            f.Settings.Triggers.AddRange(new[]{"VRChat.exe","Beat Saber.exe"});
+            f.Settings.GameDisplays["Beat Saber.exe"]="external";
+            f.Settings.OffDisplays.UnionWith(new[]{"laptop","EXTERNAL","side","missing"});
+            using (MonitorSessions fleet=new MonitorSessions(f.Displays,dir,outputs))
+            {
+                fleet.Configure(f.Settings);
+                fleet.Poll(true,0,slot=>slot.Profile.Triggers[0]);
+                Equal(1,outputs.Switches); Equal(1,outputs.Last.Count); Equal("side",outputs.Last["DISPLAY3"]);
+                fleet.Poll(true,1,slot=>slot.Id=="external" ? "Beat Saber.exe" : null);
+                fleet.Poll(true,11001,slot=>slot.Id=="external" ? "Beat Saber.exe" : null);
+                Equal(0,outputs.Restores); Equal(Desktop,f.Displays.Current["laptop"]);
+                fleet.Poll(true,12000,delegate { return null; }); Equal(0,outputs.Restores);
+                fleet.Poll(true,23000,delegate { return null; }); Equal(1,outputs.Restores);
+                Assert(!fleet.Other.Pending && !fleet.HasSession,"Session stayed active");
+            }
+        } finally { Directory.Delete(dir,true); }
+    }
+    private static void ExtraTests()
+    {
+        string dir=TempFolder(); Fixture f=new Fixture(); FakeOutputs outputs=new FakeOutputs(); string error;
+        try
+        {
+            using (MonitorSessions fleet=new MonitorSessions(f.Displays,dir,outputs))
+            {
+                fleet.Configure(f.Settings);
+                Assert(fleet.TryEnter(f.Settings,true,0,out error),error);
+                Assert(fleet.ManualRestore(1,out error),error); Equal(0,outputs.Switches);
+                f.Settings.OffDisplays.Add("external");
+                Assert(fleet.BeginTest("laptop",Game,delegate { return 2L; },out error),error);
+                Assert(fleet.FinishTest(false,3,out error),error); Equal(0,outputs.Switches);
+                Settings pin=f.Settings.Copy(); pin.DisplayId="external";
+                Assert(fleet.TryEnter(pin,true,4,out error),error); Equal(0,outputs.Switches);
+                Assert(fleet.ManualRestore(5,out error),error);
+                Assert(fleet.TryEnter(f.Settings,true,6,out error),error); Equal(1,outputs.Switches);
+                Assert(fleet.SetPaused(true,7,out error),error); Equal(1,outputs.Restores);
+            }
+        } finally { Directory.Delete(dir,true); }
+    }
+    private static void ExtraRecovery()
+    {
+        string dir=TempFolder(); Fixture f=new Fixture(); FakeOutputs outputs=new FakeOutputs(); string error;
+        try
+        {
+            f.Settings.OffDisplays.Add("external");
+            using (MonitorSessions fleet=new MonitorSessions(f.Displays,dir,outputs))
+            {
+                fleet.Configure(f.Settings); outputs.Refuse=true;
+                Assert(fleet.TryEnter(f.Settings,true,0,out error),error);
+                Equal(1,outputs.Restores); Assert(!fleet.Other.Pending,"Secondary rollback failed");
+                Assert(fleet.ManualRestore(1,out error),error);
+                outputs.Refuse=false; f.Displays.FailApply=true;
+                Assert(!fleet.TryEnter(f.Settings,true,2,out error),"Rejected mode accepted"); Equal(2,outputs.Restores);
+                f.Displays.FailApply=false;
+                Assert(fleet.TryEnter(f.Settings,true,3,out error),error); outputs.FailRestore=true;
+                Assert(!fleet.ManualRestore(4,out error),"False restore success");
+                Assert(fleet.Other.NeedsRecovery && fleet.HasSession,"Lost the retry journal");
+                outputs.FailRestore=false; fleet.Poll(false,15000,delegate { return null; });
+                Equal(4,outputs.Restores); Assert(!fleet.HasSession && !fleet.Other.Pending,"Retry failed");
+            }
+        } finally { Directory.Delete(dir,true); }
+    }
+    private static void ExtraRestart()
+    {
+        string dir=TempFolder(); Fixture f=new Fixture(); FakeOutputs outputs=new FakeOutputs(); string error;
+        try
+        {
+            f.Settings.OffDisplays.Add("external");
+            using (MonitorSessions fleet=new MonitorSessions(f.Displays,dir,outputs))
+            {
+                fleet.Configure(f.Settings); Assert(fleet.TryEnter(f.Settings,true,0,out error),error);
+            }
+            using (MonitorSessions next=new MonitorSessions(f.Displays,dir,outputs))
+            {
+                next.Configure(f.Settings); Assert(next.Other.AwaitingDecision,"Missing recovery prompt");
+                next.Poll(false,1000); next.TryRestore(3000,out error); Equal(0,outputs.Restores);
+                Equal(Game,f.Displays.Current["laptop"]);
+                Assert(next.Other.Restore(out error),error); Assert(next.TryRestore(4000,out error),error);
+                Equal(1,outputs.Restores); Equal(Desktop,f.Displays.Current["laptop"]);
+            }
+        } finally { Directory.Delete(dir,true); }
+    }
+    private static void ExtraSettings()
+    {
+        string dir=TempFolder(); Fixture f=new Fixture(); Settings saved=null;
+        f.Settings.Visuals=VisualProfile.High; f.Settings.Triggers.Add("VRChat.exe");
+        try
+        {
+            using (SettingsForm form=new SettingsForm(f.Settings,f.Displays,delegate(Settings value) { saved=value; return null; },SystemIcons.Application))
+            {
+                form.Show(); Application.DoEvents();
+                ButtonNamed(form,"OtherDisplays").PerformClick(); Application.DoEvents();
+                CheckBox option=(CheckBox)form.Controls.Find("OffDisplay1",true)[0];
+                Assert(option.Visible && !option.Checked,"Missing opt-in");
+                Equal(0,form.Controls.Find("OffDisplay0",true).Length);
+                option.Checked=true; Application.DoEvents();
+                string output = Environment.GetEnvironmentVariable("VRMOGGER_TEST_OUTPUT") ?? Path.GetDirectoryName(Application.ExecutablePath);
+                Directory.CreateDirectory(output); SavePreview(form,output,"other-displays-preview.png");
+                ButtonNamed(form,"DoneDisplays").PerformClick(); ButtonNamed(form,"Save").PerformClick();
+                Equal(0,f.Settings.OffDisplays.Count); Equal(0,f.Displays.Writes.Count);
+                Assert(saved.OffDisplays.SetEquals(new[]{"external"}),"Wrong screen saved");
+                SettingsStore store=new SettingsStore(dir); store.Save(saved);
+                Equal(1,store.Load().OffDisplays.Count); Equal(0,SettingsStore.ReadSettings(store.ConfigPath,true).OffDisplays.Count);
+            }
+            f.Displays.Current.Remove("external");
+            using (SettingsForm form=new SettingsForm(f.Settings,f.Displays,delegate { return null; },SystemIcons.Application))
+            {
+                form.Show(); Application.DoEvents();
+                Assert(!ButtonNamed(form,"OtherDisplays").Visible,"Second monitor control on single screen");
+            }
+        } finally { Directory.Delete(dir,true); }
+    }
+
     private static void UiScreenshot()
     {
         Fixture f = new Fixture(); f.Settings.Triggers.Add("VRChat.exe"); f.Settings.Triggers.Add("Beat Saber.exe");
@@ -1107,7 +1301,7 @@ internal static class SessionTests
                     Rectangle action = form.RectangleToClient(save.RectangleToScreen(save.ClientRectangle));
                     Equal("KELLY LABEL STUDIO x MK2XX2",credit.Text);
                     Assert(credit.Width >= TextRenderer.MeasureText(credit.Text,credit.Font).Width, "Studio credit wrapped or truncated at "+size);
-                    Assert(form.ClientRectangle.Contains(brand) && form.ClientRectangle.Contains(action) && brand.Right <= action.Left, "Footer clipped at "+size);
+                    Assert(form.ClientRectangle.Contains(brand) && form.ClientRectangle.Contains(action) && brand.Right <= action.Left, "Footer clipped at "+size+" "+page+" client "+form.ClientRectangle+" brand "+brand+" action "+action);
                     if (size.Width == 454)
                     {
                         Control target;

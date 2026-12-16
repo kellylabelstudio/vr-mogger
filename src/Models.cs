@@ -92,6 +92,7 @@ namespace VRMogger
         public int AccentRgb = 0x91efca;
         public bool DownloadArt = true;
         public bool PreferGameArt;
+        public HashSet<string> OffDisplays = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, int> SteamIds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, string> GameTitles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public DisplayMode GameMode = new DisplayMode(1280, 720, 60);
@@ -106,6 +107,7 @@ namespace VRMogger
         {
             Settings copy = (Settings)MemberwiseClone();
             copy.Triggers = new List<string>(Triggers);
+            copy.OffDisplays = new HashSet<string>(OffDisplays,StringComparer.OrdinalIgnoreCase);
             copy.GameOverrides = new Dictionary<string, DisplayMode>(GameOverrides, StringComparer.OrdinalIgnoreCase);
             copy.Banners = new Dictionary<string,string>(Banners,StringComparer.OrdinalIgnoreCase);
             copy.Logos = new Dictionary<string,string>(Logos,StringComparer.OrdinalIgnoreCase);

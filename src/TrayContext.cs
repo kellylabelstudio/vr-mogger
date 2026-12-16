@@ -227,6 +227,22 @@ namespace VRMogger
         {
             lock (controller)
             {
+                if (controller.Other.NeedsRecovery)
+                {
+                    DialogResult answer = MessageBox.Show("VR Mogger has an unfinished session with secondary displays turned off.\n\nYes restores the Windows display layout. No keeps the current layout and clears this reminder. Cancel keeps recovery pending.",
+                        "Restore other displays",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button3);
+                    if (answer == DialogResult.Cancel) return;
+                    if (answer == DialogResult.No)
+                    {
+                        try { controller.Other.Forget(); }
+                        catch (Exception ex) { Report("Could not clear the display reminder. " + ex.Message); return; }
+                    }
+                    else
+                    {
+                        string error;
+                        if (!controller.Other.Restore(out error)) { Report(error); return; }
+                    }
+                }
                 foreach (MonitorSessions.Slot slot in controller.Slots)
                 {
                     SessionController session = slot.Session;
@@ -275,7 +291,7 @@ namespace VRMogger
         {
             if (timer == null || ending || closing) return;
             bool watch = !setupNeeded && !controller.IsPaused && settings.Triggers.Count > 0;
-            timer.Enabled = settings.ShareMedia || (!controller.RecoveryNeedsAttention && watch) || controller.HasSession;
+            timer.Enabled = settings.ShareMedia || (!controller.RecoveryNeedsAttention && watch) || (controller.HasSession && !controller.Other.AwaitingDecision);
             int interval = controller.HasSession ? 2000 : 5000;
             if (timer.Interval != interval) timer.Interval = interval;
         }
@@ -288,13 +304,14 @@ namespace VRMogger
         }
         private void RestoreManually()
         {
+            if (controller.Other.AwaitingDecision) { RecoverOnStartup(); return; }
             Poll();
             lock (controller)
             { string error; if (!controller.ManualRestore(clock.ElapsedMilliseconds, out error)) Report(error); }
             UpdateStatus();
         }
         private void ToggleMode()
-        { if (controller.HasSession) RestoreManually(); else EnterManually(); }
+        { if (controller.HasSession || controller.Other.NeedsRecovery) RestoreManually(); else EnterManually(); }
 
         private string SaveSettings(Settings candidate)
         {
@@ -434,7 +451,7 @@ namespace VRMogger
                 tray.Text = tip.Substring(0, Math.Min(63, tip.Length));
             }
             enterItem.Enabled = !controller.HasSession && !controller.RecoveryNeedsAttention && !setupNeeded;
-            restoreItem.Enabled = controller.HasSession;
+            restoreItem.Enabled = controller.HasSession || controller.Other.NeedsRecovery;
             recoveryItem.Visible = controller.RecoveryNeedsAttention;
             pauseItem.Text = controller.IsPaused ? "Resume automation" : "Pause automation";
         }

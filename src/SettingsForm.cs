@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -38,7 +39,9 @@ namespace VRMogger
         private Button theme, saveButton, remove;
         private ComboBox monitorBox, gameMonitor;
         private readonly List<DisplayMode> overrideModes = new List<DisplayMode>();
-        private Button pinMode;
+        private Button pinMode, otherDisplaysButton, finishDisplays;
+        private TableLayoutPanel extraCard, extraList;
+        private bool editingDisplays;
         private ModePicker gameBox, desktopBox, overrideBox;
         private CheckBox shareMedia, captured, steamOnly, autostart, startMinimized, logging;
         private ListBox triggers;
@@ -102,7 +105,8 @@ namespace VRMogger
             strongFont = face.Make(10,FontStyle.Bold); smallFont = face.Make(9);
             Text = "VR Mogger"; Icon = icon; Font = bodyFont = face.Make(10);
             AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
-            StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(1120, 700);
+            StartPosition = FormStartPosition.CenterScreen;
+            if (integrated) Size = new Size(1120,700); else ClientSize = new Size(1120,700);
             MinimumSize = new Size(454, 410);
             BuildUi();
             RefreshMonitors();
@@ -394,10 +398,12 @@ namespace VRMogger
             monitorBox = Choice("Target monitor");
             Button refresh = ActionButton("Refresh", delegate { RefreshMonitors(); if (RefreshConnections != null) RefreshConnections(); });
             Push(display,Line(SectionHeading("Target monitor",0),refresh),12);
-            Push(display,monitorBox,20);
+            Push(display,monitorBox,14);
             monitorStatus = LabelFor("", false); Push(display, monitorStatus, 6);
             desktopReadout = LabelFor("",true); desktopReadout.Name = "CurrentDesktop";
-            Push(display,desktopReadout,0);
+            otherDisplaysButton = ActionButton("Other displays",delegate { EditDisplays(true); });
+            otherDisplaysButton.Name="OtherDisplays"; otherDisplaysButton.Visible=false;
+            Push(display,Line(desktopReadout,otherDisplaysButton),0);
             TableLayoutPanel mode = modeCard = Card(); mode.Name = "ModeCard"; Label defaultTitle = SectionHeading("Default game mode",2);
             defaultTitle.Padding = new Padding(34,7,0,5); Push(mode,defaultTitle,8);
             gameBox = new ModePicker("Default Mog Mode",false); Push(mode, gameBox, 12);
@@ -413,9 +419,83 @@ namespace VRMogger
             FlowLayoutPanel modeActions = Flow(); pinMode.Margin = new Padding(0,0,6,0);
             modeActions.Controls.Add(pinMode); modeActions.Controls.Add(testMode); Push(mode,modeActions,0);
             fieldGrid = Stack(); display.Dock = mode.Dock = DockStyle.Fill; Push(page,fieldGrid,0);
+            extraCard = Card(); extraCard.Name = "OtherDisplaysCard";
+            finishDisplays = ActionButton("Done",delegate { EditDisplays(false); });
+            finishDisplays.Name = "DoneDisplays";
+            Push(extraCard,Line(SectionHeading("Other displays",0),finishDisplays),12);
+            Push(extraCard,LabelFor("Choose which screens to turn off during Mog Mode.",true),4);
+            Push(extraCard,LabelFor("Windows temporarily disconnects these screens. Open windows may move. The screens reconnect after the last session or when you restore the desktop.",false),16);
+            extraList = Stack(); Push(extraCard,extraList,12);
+            Push(extraCard,LabelFor("Your primary screen and game displays stay on. Use Save changes to apply your choices to future sessions.",false),2);
+            Push(page,extraCard,0); extraCard.Visible=false;
             monitorBox.SelectedIndexChanged += delegate { if (!loadingMonitors) LoadModes(); };
             gameBox.Changed += delegate { if (!loadingMonitors) { UpdatePin(); UpdatePreview(); UpdateOverrideHint(); } };
             return page;
+        }
+
+        private void UpdateOtherDisplays()
+        {
+            if (otherDisplaysButton == null) return;
+            var selected = monitorBox.SelectedItem as DisplayTarget;
+            int total = 0, off = 0;
+            foreach (DisplayTarget target in monitorBox.Items)
+            {
+                if (target.DeviceName == "Missing") continue;
+                total++;
+                if (selected != null && OtherDisplays.Eligible(target,selected.Id,draft.GameDisplays.Values) &&
+                    draft.OffDisplays.Contains(target.Id)) off++;
+            }
+            otherDisplaysButton.Visible = total > 1 && current != null;
+            otherDisplaysButton.Text = off == 0 ? "Other displays" : "Other displays (" + off + ")";
+            tips.SetToolTip(otherDisplaysButton,"Choose secondary screens to turn off during Mog Mode");
+        }
+        private void EditDisplays(bool open,bool navigating=false)
+        {
+            if (editingDisplays == open) return;
+            editingDisplays=open;
+            if (open)
+            {
+                DisplayTarget selected = monitorBox.SelectedItem as DisplayTarget;
+                extraList.SuspendLayout();
+                while (extraList.Controls.Count>0) extraList.Controls[0].Dispose();
+                extraList.RowStyles.Clear(); extraList.RowCount=0;
+                int index=0;
+                foreach (DisplayTarget target in monitorBox.Items)
+                {
+                    if (target.DeviceName=="Missing") continue;
+                    bool eligible = selected != null && OtherDisplays.Eligible(target,selected.Id,draft.GameDisplays.Values);
+                    string label = target.ToString();
+                    if (eligible)
+                    {
+                        string id=target.Id;
+                        CheckBox option=Check(label,draft.OffDisplays.Contains(id));
+                        option.Name="OffDisplay"+index; option.AccessibleName="Turn off "+label+" in Mog Mode";
+                        option.CheckedChanged+=delegate {
+                            if (option.Checked) draft.OffDisplays.Add(id); else draft.OffDisplays.Remove(id);
+                            MarkEdited(); UpdateOtherDisplays();
+                        };
+                        Push(extraList,option,8);
+                    }
+                    else
+                    {
+                        Label keep=LabelFor("Stays on",false);
+                        Push(extraList,Line(LabelFor(label,true),keep),12);
+                    }
+                    index++;
+                }
+                extraList.ResumeLayout(true);
+                PaintControls(extraCard,BackColor);
+                TrackFocus(pages[0],extraList);
+            }
+            preview.Visible = fieldGrid.Visible = !open;
+            extraCard.Visible = open;
+            previewGame.Visible = !open && previewGame.Items.Count>0;
+            headings.Visible = open || compactLayout != true || previewGame.Items.Count==0;
+            title.Text = open ? "Displays" : titles[0];
+            subtitle.Text = open ? "Choose which screens stay active during play." : subtitles[0];
+            if (navigating) return;
+            if (open) finishDisplays.Focus(); else otherDisplaysButton.Focus();
+            RefreshArtwork();
         }
 
         private TableLayoutPanel GamesPage()
@@ -563,6 +643,8 @@ namespace VRMogger
             };
             foreach (Button button in new[] { export, import, updates }) { button.Margin = new Padding(0,0,6,4); actions.Controls.Add(button); }
             Push(files,actions,0); Push(page,files,4);
+            foreach (TableLayoutPanel group in new[] { restore,startup,media,files })
+                group.Padding = new Padding(18,12,18,12);
             return page;
         }
 
@@ -576,7 +658,7 @@ namespace VRMogger
                 {
                     if (!import)
                     {
-                        Settings copy = lastSaved.Copy(); copy.Banners.Clear(); copy.Logos.Clear();
+                        Settings copy = lastSaved.Copy(); copy.OffDisplays.Clear(); copy.Banners.Clear(); copy.Logos.Clear();
                         SettingsStore.WriteSettings(dialog.FileName,copy); return;
                     }
                     Settings incoming = SettingsStore.ReadSettings(dialog.FileName,true);
@@ -589,6 +671,7 @@ namespace VRMogger
         {
             incoming = incoming.Copy();
             // Keep this PC's startup consent, chatbox consent and local artwork.
+            incoming.OffDisplays = new HashSet<string>(draft.OffDisplays,StringComparer.OrdinalIgnoreCase);
             incoming.Autostart = draft.Autostart; incoming.ShareMedia = draft.ShareMedia;
             incoming.Banners = new Dictionary<string,string>(draft.Banners,StringComparer.OrdinalIgnoreCase);
             incoming.Logos = new Dictionary<string,string>(draft.Logos,StringComparer.OrdinalIgnoreCase);
@@ -832,6 +915,7 @@ namespace VRMogger
 
         private void ShowSection(int index)
         {
+            if (editingDisplays) EditDisplays(false,true);
             bool changed = section != index;
             ((StudioButton)nav[index]).MarkerDirection = section < index ? -1 : 1;
             section = index;
@@ -841,6 +925,7 @@ namespace VRMogger
             subtitle.Visible = compactLayout != true;
             headings.Visible = compactLayout != true || index != 0 || previewGame.Items.Count == 0;
             previewGame.Visible = index == 0 && previewGame.Items.Count != 0;
+            if (index == 0) UpdateOtherDisplays();
             if (!themed) ApplyTheme(); else ApplyNavigation();
             RefreshArtwork();
             if (changed) AnimateButton((StudioButton)nav[index]);
@@ -1074,7 +1159,7 @@ namespace VRMogger
                 }
                 loadingMonitors = false;
             }
-            UpdatePin(); LoadOverride(); UpdatePreview();
+            UpdatePin(); LoadOverride(); UpdatePreview(); UpdateOtherDisplays();
         }
         private void UpdatePreview()
         {
@@ -1094,7 +1179,7 @@ namespace VRMogger
         {
             if (!shown || IsDisposed || Disposing) return;
             string trigger = triggers.SelectedItem as string;
-            bool visible = section == 0 && WindowState != FormWindowState.Minimized;
+            bool visible = section == 0 && !editingDisplays && WindowState != FormWindowState.Minimized;
             SteamGame game = SteamGame.ForTrigger(trigger, draft);
             string key = visible && trigger != null && draft.ShowGameArtwork ? trigger + "|" + game.Id + "|" + draft.DownloadArt : "";
             if (visible && trigger != null && !draft.ShowGameArtwork) key = "low|" + trigger;
@@ -1227,6 +1312,8 @@ namespace VRMogger
                         throw new InvalidOperationException(name + " has an unavailable mode. Choose a supported mode or use the default.");
                     }
                 }
+                candidate.OffDisplays.RemoveWhere(id => string.Equals(id,target.Id,StringComparison.OrdinalIgnoreCase) ||
+                    candidate.GameDisplays.Values.Contains(id,StringComparer.OrdinalIgnoreCase));
                 candidate.RestoreCapturedMode = captured.Checked; candidate.DelaySeconds = (int)delay.Value;
                 candidate.SteamVROnly = steamOnly.Checked; candidate.Autostart = autostart.Checked;
                 candidate.StartMinimized = startMinimized.Checked; candidate.DebugLogging = logging.Checked; candidate.ShareMedia = shareMedia.Checked;
