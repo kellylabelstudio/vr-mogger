@@ -246,8 +246,8 @@ namespace VRMogger
                 float scale = g.DpiX / 96f;
                 int pad = Math.Max(4,(int)(8 * scale));
                 Color ink = Enabled ? ForeColor : Accent.Mix(ForeColor,BackColor,.42);
-                g.SmoothingMode = SmoothingMode.AntiAlias;
                 using (Brush surface = new SolidBrush(Parent == null ? BackColor : Parent.BackColor)) g.FillRectangle(surface,ClientRectangle);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
                 using (GraphicsPath face = StudioShape.Rounded(new RectangleF(.5f,.5f,Width-1,Height-1),7*scale))
                 using (Brush fill = new SolidBrush(BackColor))
                 using (Pen border = new Pen(Focused ? Accent.Legible(SelectionColor,BackColor) : Accent.Mix(BackColor,ForeColor,.15)))

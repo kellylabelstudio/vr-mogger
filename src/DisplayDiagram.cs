@@ -31,10 +31,16 @@ namespace VRMogger
             Color line = Color.FromArgb(light ? 156 : 142,muted);
             if (!simple)
             {
-                using (Brush dots = new SolidBrush(Color.FromArgb(light ? 45 : 48,muted)))
-                    for (float x=area.Left-16*u; x<area.Right+18*u; x+=12*u)
-                        for (float y=area.Top-8*u; y<area.Bottom+9*u; y+=12*u)
-                            g.FillRectangle(dots,x,y,1.25f*u,1.25f*u);
+                // Tile one dot rather than sending hundreds of individual GDI+ calls.
+                int step = Math.Max(1,(int)Math.Round(12*u));
+                using (Bitmap tile = new Bitmap(step,step))
+                {
+                    using (Graphics dot = Graphics.FromImage(tile))
+                    using (Brush ink = new SolidBrush(Color.FromArgb(light ? 48 : 54,muted)))
+                        dot.FillRectangle(ink,1,1,Math.Max(1,(int)Math.Round(u)),Math.Max(1,(int)Math.Round(u)));
+                    using (TextureBrush pattern = new TextureBrush(tile))
+                        g.FillRectangle(pattern,RectangleF.Inflate(area,16*u,8*u));
+                }
             }
             if (!back.IsEmpty && back != front)
             {

@@ -57,6 +57,7 @@ namespace VRMogger
             private readonly bool[] initials = new bool[128];
             private bool allInitials;
             internal int NamesDecoded { get; private set; }
+            internal int EntriesVisited { get; private set; }
             private bool scanned;
             private Win32Exception failure;
             internal int SnapshotCount { get; private set; }
@@ -107,6 +108,7 @@ namespace VRMogger
                     if (!Process32FirstW(snapshot,entry)) throw new Win32Exception();
                     do
                     {
+                        EntriesVisited++;
                         if (!MayMatch(BitConverter.ToChar(entry,NameOffset))) continue;
                         int end = NameOffset;
                         while (end < NameOffset + 260*2 && (entry[end] != 0 || entry[end+1] != 0)) end += 2;

@@ -31,7 +31,7 @@ namespace VRMogger
         private bool themed;
         private bool? compactLayout, pairedFields;
         private bool arranging, wasMinimized, released;
-        private Label title, subtitle, monitorStatus, overrideHint;
+        private Label title, subtitle, monitorStatus, desktopReadout, overrideHint;
         private StatusReadout status;
         private AutomationStatus automation = AutomationStatus.Ready;
         internal Action WelcomeDismissed, RefreshConnections;
@@ -384,7 +384,9 @@ namespace VRMogger
             Button refresh = ActionButton("Refresh", delegate { RefreshMonitors(); if (RefreshConnections != null) RefreshConnections(); });
             Push(display,Line(SectionHeading("Target monitor",0),refresh),12);
             Push(display,monitorBox,12);
-            monitorStatus = LabelFor("", false); Push(display, monitorStatus, 0);
+            monitorStatus = LabelFor("", false); Push(display, monitorStatus, 4);
+            desktopReadout = LabelFor("",true); desktopReadout.Name = "CurrentDesktop";
+            Push(display,desktopReadout,0);
             TableLayoutPanel mode = modeCard = Card(); mode.Name = "ModeCard"; Push(mode, SectionHeading("Default game mode",2), 10);
             gameBox = new ModePicker("Default Mog Mode",false); Push(mode, gameBox, 6);
             testMode = ActionButton("Test this mode",delegate { TestSelectedMode(gameBox.SelectedMode); });
@@ -513,8 +515,11 @@ namespace VRMogger
             captured = Check("Restore the mode captured before gaming", draft.RestoreCapturedMode);
             Push(restore, captured, 4);
             desktopBox = new ModePicker("Custom desktop mode",false);
-            Push(restore, LabelFor("Custom desktop mode", false), 3); Push(restore, desktopBox, 8);
-            desktopBox.Enabled = !captured.Checked; captured.CheckedChanged += delegate { desktopBox.Enabled = !captured.Checked; };
+            Label customDesktop = LabelFor("Custom desktop mode",false);
+            Push(restore,customDesktop,3); Push(restore,desktopBox,8);
+            captured.Name = "RestoreCaptured";
+            customDesktop.Visible = desktopBox.Visible = !captured.Checked;
+            captured.CheckedChanged += delegate { customDesktop.Visible = desktopBox.Visible = !captured.Checked; };
             delay = new NumericUpDown { Minimum = 0, Maximum = 300, Value = draft.DelaySeconds, Width = 78, AccessibleName = "Restore delay in seconds" };
             Push(restore, Line(LabelFor("Restore delay after games close (seconds)", false), delay), 0); Push(page, restore, 10);
             Push(startup, SectionHeading("Startup and diagnostics",2), 5);
@@ -631,7 +636,7 @@ namespace VRMogger
             Push(images, LabelFor("Local Steam artwork is used first. Downloaded thumbnails share an 8 MiB cache.", false), 0);
             Push(page, images, 10);
             Button tour = ActionButton("Quick tour", delegate { ShowTour(1); }); tour.Name = "StartTour";
-            Push(page, Line(LabelFor("Two stops through display and game setup.", false), tour), 0);
+            Push(page, Line(LabelFor("Review display and game setup.", false), tour), 0);
             return page;
         }
         private void ApplyProfile()
@@ -644,8 +649,8 @@ namespace VRMogger
                 smooth.Enabled = transitions.Checked || flyby.Checked; customVisuals.Visible = custom;
             } finally { syncingCustom = false; }
             bool low = draft.Visuals == VisualProfile.Low;
-            profileHint.Text = custom ? "Choose artwork and motion independently." : low ? "Static interface. Game artwork stays unloaded."
-                : draft.Visuals == VisualProfile.High ? "Game artwork and smoother on-demand motion." : "Game artwork and short, economical transitions.";
+            profileHint.Text = custom ? "Choose artwork and motion independently." : low ? "Static preview without artwork or animation."
+                : draft.Visuals == VisualProfile.High ? "Game artwork and smoother on-demand motion." : "Game artwork with brief transitions.";
             downloadArt.Enabled = draft.ShowGameArtwork;
             preview.SetMotion(draft.FlybyPace, draft.ShowGameArtwork);
         }
@@ -1007,7 +1012,7 @@ namespace VRMogger
             DisplayMode game = gameBox.SelectedMode ?? draft.GameMode;
             DisplayMode desktop = desktopBox.SelectedMode ?? draft.DesktopMode;
             DisplayTarget target = monitorBox.SelectedItem as DisplayTarget;
-            current = null; saveButton.Enabled = false;
+            current = null; saveButton.Enabled = false; desktopReadout.Text = "";
             loadingMonitors = true;
             try
             {
@@ -1018,7 +1023,9 @@ namespace VRMogger
                 {
                     IList<DisplayMode> modes = displays.GetModes(target.Id);
                     gameBox.SetModes(modes,modes.Contains(game) ? game : current); desktopBox.SetModes(modes,modes.Contains(desktop) ? desktop : current);
-                    monitorStatus.Text = modes.Count == 0 ? "No supported modes found." : "Current desktop   ·   " + current;
+                    monitorStatus.Text = modes.Count == 0 ? "No supported modes found." : "Current desktop";
+                    desktopReadout.Text = current.Width + " × " + current.Height + "    ·    " +
+                        (current.Refresh > 1 ? current.Refresh + " Hz" : "Default refresh");
                     saveButton.Enabled = modes.Count > 0;
                 }
             }
@@ -1129,7 +1136,7 @@ namespace VRMogger
                 DisplayMode saved = null;
                 if (name != null && draft.GameOverrides.TryGetValue(name,out saved) && !options.Contains(saved)) options.Add(saved);
                 overrideBox.SetModes(options,saved);
-                overrideBox.Enabled = name != null;
+                overrideBox.SetAvailable(name != null);
                 remove.Enabled = name != null;
             }
             finally { loadingOverride = false; }

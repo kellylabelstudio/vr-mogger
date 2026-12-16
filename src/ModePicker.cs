@@ -10,7 +10,8 @@ namespace VRMogger
     {
         private readonly ComboBox resolution, rate;
         private readonly bool inherit;
-        private bool filling;
+        private bool filling, available = true;
+        private readonly Dictionary<string,List<DisplayMode>> rates = new Dictionary<string,List<DisplayMode>>();
         private List<DisplayMode> modes = new List<DisplayMode>();
         internal IList<DisplayMode> Modes { get { return modes.AsReadOnly(); } }
         internal DisplayMode SelectedMode { get { return rate.SelectedItem as DisplayMode; } }
@@ -47,37 +48,64 @@ namespace VRMogger
         private void EditedByUser(object sender,EventArgs e) { if (Edited != null) Edited(); }
         private void NotifyChange() { if (Changed != null) Changed(); }
         private static string SizeText(DisplayMode mode) { return mode.Width + " × " + mode.Height; }
+        internal void SetAvailable(bool enabled)
+        {
+            available = enabled;
+            resolution.Enabled = enabled;
+            rate.Enabled = enabled && rate.SelectedItem is DisplayMode;
+        }
+
         internal void SetModes(IEnumerable<DisplayMode> supported, DisplayMode preferred)
         {
             modes = supported.Distinct().ToList();
-            filling = true;
+            rates.Clear();
+            filling = true; resolution.BeginUpdate();
             try
             {
                 resolution.Items.Clear();
                 if (inherit) resolution.Items.Add("Use default");
-                foreach (string size in modes.Select(SizeText).Distinct()) resolution.Items.Add(size);
+                foreach (DisplayMode mode in modes)
+                {
+                    string key = SizeText(mode);
+                    List<DisplayMode> group;
+                    if (!rates.TryGetValue(key,out group))
+                    {
+                        group = new List<DisplayMode>(); rates.Add(key,group);
+                        resolution.Items.Add(key);
+                    }
+                    group.Add(mode);
+                }
+                foreach (List<DisplayMode> group in rates.Values)
+                    group.Sort((a,b) => a.Refresh.CompareTo(b.Refresh));
                 int index = preferred == null ? -1 : resolution.Items.IndexOf(SizeText(preferred));
                 resolution.SelectedIndex = index >= 0 ? index : (resolution.Items.Count == 0 ? -1 : 0);
             }
-            finally { filling = false; }
+            finally { resolution.EndUpdate(); filling = false; }
             FillRates(preferred); NotifyChange();
         }
+
+        // A resolution change only visits the driver's rates for that size.
         private void FillRates(DisplayMode previous)
         {
-            filling = true;
+            filling = true; rate.BeginUpdate();
             try
             {
                 string size = resolution.SelectedItem as string;
                 rate.Items.Clear();
-                foreach (DisplayMode mode in modes.Where(m => SizeText(m) == size).OrderBy(m => m.Refresh))
-                    rate.Items.Add(mode);
-                DisplayMode preferred = previous == null ? null : rate.Items.Cast<DisplayMode>().FirstOrDefault(m => m.Refresh == previous.Refresh);
-                rate.SelectedIndex = preferred != null ? rate.Items.IndexOf(preferred) : (rate.Items.Count == 0 ? -1 : 0);
+                List<DisplayMode> group;
+                int selected = 0;
+                if (size != null && rates.TryGetValue(size,out group))
+                    foreach (DisplayMode mode in group)
+                    {
+                        int index = rate.Items.Add(mode);
+                        if (previous != null && previous.Refresh == mode.Refresh) selected = index;
+                    }
                 bool hasRates = rate.Items.Count > 0;
-                if (!hasRates && inherit) { rate.Items.Add("Auto"); rate.SelectedIndex = 0; }
-                rate.Enabled = hasRates;
+                if (!hasRates && inherit) rate.Items.Add("Auto");
+                rate.SelectedIndex = rate.Items.Count == 0 ? -1 : selected;
+                rate.Enabled = hasRates && available;
             }
-            finally { filling = false; }
+            finally { rate.EndUpdate(); filling = false; }
         }
     }
 }

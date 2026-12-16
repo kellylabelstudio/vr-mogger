@@ -378,6 +378,17 @@ internal static class SessionTests
                 }
                 finally { Directory.Delete(dir,true); }
             });
+            Test("Idle VRChat and Beat Saber filter skips unrelated Windows process names",delegate {
+                Settings s = new Settings(); s.Triggers.Add("VRChat.exe"); s.Triggers.Add("Beat Saber.exe");
+                GameWatcher.ProcessScan scan = new GameWatcher.ProcessScan(s);
+                using (GameWatcher watcher = new GameWatcher())
+                {
+                    for (int i=0;i<12;i++) { scan.BeginPoll(); watcher.Match(s,false,scan); }
+                    Equal(12,scan.SnapshotCount);
+                    Assert(scan.EntriesVisited >= scan.NamesDecoded,"Decoded unrelated entries");
+                    Console.WriteLine("Default profile, 12 idle polls: " + scan.NamesDecoded + " of " + scan.EntriesVisited + " names decoded");
+                }
+            });
             Test("Shared snapshot keeps trigger ordering, SteamVR gating and media independent", delegate {
                 string exe = Path.GetFileName(Application.ExecutablePath);
                 Settings s = new Settings(); s.Triggers.Add(exe.ToUpperInvariant()); s.Triggers.Add("explorer.exe");
@@ -396,6 +407,34 @@ internal static class SessionTests
         }
         else Console.WriteLine("SKIP Windows process-handle probe (requires Windows)");
         Test("1.3 settings and unfinished session load without rewriting either file", ExistingFiles);
+        Test("Custom restoration fields follow the switch and preserve the chosen mode", delegate {
+            Fixture f = new Fixture(); f.Settings.DesktopMode = new DisplayMode(2560,1440,144);
+            using (SettingsForm form = new SettingsForm(f.Settings,f.Displays,delegate { return null; },SystemIcons.Application))
+            {
+                form.Show(); ButtonNamed(form,"PagePreferences").PerformClick();
+                CheckBox capture = (CheckBox)form.Controls.Find("RestoreCaptured",true)[0];
+                ModePicker picker = (ModePicker)form.Controls.Find("Custom desktop mode",true)[0];
+                Assert(!picker.Visible,"Custom mode shown while automatic restoration is selected");
+                capture.Checked = false; Assert(picker.Visible,"Custom mode unavailable");
+                Equal(f.Settings.DesktopMode,picker.SelectedMode);
+                capture.Checked = true; Assert(!picker.Visible,"Inactive controls still visible");
+                capture.Checked = false; Equal(f.Settings.DesktopMode,picker.SelectedMode); Equal(0,f.Displays.Writes.Count);
+            }
+        });
+        Test("Refresh choices follow supported resolutions, including inherited and empty modes", delegate {
+            using (ModePicker picker = new ModePicker("Profile",true))
+            {
+                var fast = new DisplayMode(1280,720,144);
+                ComboBox rate = (ComboBox)picker.Controls.Find("Profile refresh rate",true)[0];
+                ComboBox resolution = (ComboBox)picker.Controls.Find("Profile resolution",true)[0];
+                picker.SetModes(new[]{fast,Desktop,Game,Game},null);
+                Equal(null,picker.SelectedMode); Assert(!rate.Enabled,"Auto exposed a manual rate");
+                resolution.SelectedIndex = 1; Equal(2,rate.Items.Count); Equal(Game,picker.SelectedMode);
+                rate.SelectedIndex = 1; Equal(fast,picker.SelectedMode);
+                picker.SetModes(new[]{Desktop},Desktop); Equal(1,rate.Items.Count); Equal(Desktop,picker.SelectedMode);
+                picker.SetModes(new DisplayMode[0],null); Equal(null,picker.SelectedMode); Equal(1,resolution.Items.Count);
+            }
+        });
         Test("Settings window layout and screenshot", UiScreenshot);
         Test("Dashboard reflows across sizes and keeps the credit and actions visible", ResponsiveDashboard);
         Test("Dashboard preview, quick-add, override, theme and save", DashboardEdits);
@@ -493,6 +532,11 @@ internal static class SessionTests
                 ModePreview hero = (ModePreview)form.Controls.Find("ModePreview",true)[0];
                 WaitFor(delegate { return stopped.IsSet && hero.HasHero && hero.HasLogo; });
                 Assert(hero.AccessibleName.StartsWith("Beat Saber"), "Stale result replaced selected game");
+                Assert(hero.ShowingArtwork,"Game artwork was hidden");
+                ButtonNamed(form,"CompareMode").PerformClick();
+                Assert(!hero.ShowingArtwork && hero.HasHero && hero.HasLogo,"Desktop comparison should replace artwork without reloading it");
+                ButtonNamed(form,"CompareMode").PerformClick();
+                Assert(hero.ShowingArtwork,"Comparison lost the selected game artwork");
                 ButtonNamed(form,"PageGames").PerformClick(); Assert(!hero.HasHero && !hero.HasLogo,"Hidden page retained images"); form.Close();
             }
         } finally { Directory.Delete(dir,true); }
@@ -943,6 +987,9 @@ internal static class SessionTests
             Directory.CreateDirectory(output);
             form.TestRequested = delegate { }; form.SetTestAvailable(true); Application.DoEvents();
             SavePreview(form, output, "settings-preview.png");
+            ButtonNamed(form,"CompareMode").PerformClick(); Application.DoEvents();
+            SavePreview(form, output, "desktop-preview.png");
+            ButtonNamed(form,"CompareMode").PerformClick(); Application.DoEvents();
             Assert(form.Width >= 600 && form.Height > 400, "Unexpectedly small settings window");
             CheckControls(form,form.RectangleToScreen(form.ClientRectangle));
             foreach (string page in new[] { "Games", "Preferences", "Appearance" })

@@ -27,6 +27,7 @@ namespace VRMogger
         private GameArtwork artwork;
         internal bool HasHero { get { return artwork != null && artwork.Hero != null; } }
         internal bool HasLogo { get { return artwork != null && artwork.Logo != null; } }
+        internal bool ShowingArtwork { get { return !showCurrent && (HasHero || HasLogo); } }
         private string gameTitle = "";
         internal void SetTheme(Color color, bool light)
         {
@@ -36,7 +37,7 @@ namespace VRMogger
         }
         private void UpdateSurface()
         {
-            bool paper = lightTheme && !HasHero;
+            bool paper = lightTheme && (!HasHero || showCurrent);
             BackColor = paper ? Color.FromArgb(249,252,253) : Color.FromArgb(13,17,22);
             ForeColor = paper ? Color.FromArgb(16,32,43) : Color.FromArgb(247,250,253);
             foreach (Button button in new[] { compare,artOptions })
@@ -69,7 +70,7 @@ namespace VRMogger
                 Cursor = Cursors.Hand, Padding = new Padding(8, 1, 8, 1), UseVisualStyleBackColor = false };
             compare.FlatAppearance.BorderColor = Color.FromArgb(87, 90, 96);
             compare.FlatAppearance.MouseOverBackColor = Color.FromArgb(55, 69, 80);
-            compare.Click += delegate { showCurrent = !showCurrent; UpdateView(); };
+            compare.Click += delegate { showCurrent = !showCurrent; UpdateSurface(); UpdateView(); };
             artOptions = new StudioButton { Name = "ArtworkOptions", Text = "Artwork  ▾", AccessibleName = "Artwork options",
                 AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = compare.BackColor, ForeColor = Color.White,
                 Cursor = Cursors.Hand, Padding = compare.Padding, UseVisualStyleBackColor = false };
@@ -105,7 +106,7 @@ namespace VRMogger
         {
             if (object.Equals(current,desktop) && object.Equals(mog,game) && AccessibleName != null) return;
             current = desktop; mog = game;
-            if (desktop == null || game == null) showCurrent = false;
+            if ((desktop == null || game == null) && showCurrent) { showCurrent = false; UpdateSurface(); }
             UpdateView();
         }
 
@@ -145,15 +146,15 @@ namespace VRMogger
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             float unit = g.DpiX / 96f;
-            bool paper = lightTheme && !HasHero;
+            bool paper = lightTheme && (!HasHero || showCurrent);
             Color accent = Accent.Legible(themeAccent,BackColor);
             Color muted = paper ? Color.FromArgb(65,82,99) : Color.FromArgb(183,196,207);
             DisplayMode mode = showCurrent ? current : mog;
-            bool wide = Width >= 636*unit && Height >= 212*unit;
-            bool showDiagram = !HasHero && !HasLogo && mode != null && Width >= 386*unit;
+            bool wide = Width >= 660*unit && Height >= 212*unit;
+            bool showDiagram = !ShowingArtwork && mode != null && Width >= 386*unit;
             float diagramWidth = Math.Min(330*unit,Width*(wide ? .34f : .31f));
             float diagramX = Width-diagramWidth-30*unit;
-            if (HasHero)
+            if (HasHero && !showCurrent)
             {
                 Bitmap hero = artwork.Hero;
                 float ratio = Math.Max(Width/(float)hero.Width,Height/(float)hero.Height);
@@ -181,7 +182,7 @@ namespace VRMogger
                     DisplayDiagram.Draw(g,box,mode,showCurrent ? mog : current,accent,muted,caption,showCurrent,paper,simple);
                 }
             }
-            if (HasLogo && Width > 340*unit)
+            if (!showCurrent && HasLogo && Width > 340*unit)
             {
                 Bitmap logo = artwork.Logo;
                 float scale = Math.Min(1f,Math.Min(Width*.25f/logo.Width,Height*.29f/logo.Height));
@@ -208,7 +209,7 @@ namespace VRMogger
             int x=(int)(22*unit), top=(int)((wide ? 21 : 14)*unit);
             TextFormatFlags flags = TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
             string context = showCurrent ? "CURRENT DESKTOP" : "GAME PREVIEW";
-            int safeWidth = Math.Max(1,showDiagram ? (int)diagramX-x-(int)(10*unit) : HasLogo ? (int)(Width*.69f)-x : Width-2*x);
+            int safeWidth = Math.Max(1,showDiagram ? (int)diagramX-x-(int)(10*unit) : !showCurrent && HasLogo ? (int)(Width*.69f)-x : Width-2*x);
             using (Brush stroke = new SolidBrush(accent))
                 g.FillRectangle(stroke,x,top+eyebrow.Height/2,17*unit,2*unit);
             TextRenderer.DrawText(g,context,eyebrow,new Rectangle(x+(int)(25*unit),top,safeWidth,eyebrow.Height+3),accent,flags);
@@ -217,7 +218,7 @@ namespace VRMogger
             string name = string.IsNullOrEmpty(gameTitle) ? (showCurrent ? "Current desktop" : "Default game mode") : gameTitle;
             int titleTop = top + eyebrow.Height + (int)(4*unit);
             TextRenderer.DrawText(g,name,readout,new Rectangle(x,titleTop,safeWidth,readout.Height+4),ForeColor,flags);
-            int metricsTop = titleTop + readout.Height + (int)((wide ? 15 : 6)*unit);
+            int metricsTop = titleTop + readout.Height + (int)((wide ? (Height >= 250*unit ? 26 : 15) : 6)*unit);
             if (wide)
             {
                 int col1=(int)(152*unit), col2=(int)(112*unit);
@@ -227,7 +228,7 @@ namespace VRMogger
                         g.DrawLine(line,divider-15*unit,metricsTop+2*unit,divider-15*unit,metricsTop+40*unit);
                 Metric(g,x,metricsTop,col1-(int)(12*unit),"Resolution",dimensions,muted,flags);
                 Metric(g,x+col1,metricsTop,col2-(int)(12*unit),"Refresh rate",hz,muted,flags);
-                string pixels = current == null || mog == null ? "—" : showCurrent ? "Baseline" :
+                string pixels = current == null || mog == null ? "—" : showCurrent ? ((long)current.Width*current.Height/1000000.0).ToString("0.##")+" MP" :
                     Comparison().Replace(" desktop pixels","").Replace("Same desktop pixel count","Unchanged");
                 Metric(g,x+col1+col2,metricsTop,available,"Desktop pixels",pixels,muted,flags);
             }
