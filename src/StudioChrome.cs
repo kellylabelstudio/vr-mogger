@@ -105,8 +105,7 @@ namespace VRMogger
             Color fill = Enabled && (hovered || pressed) ? Accent.Mix(BackColor, ForeColor, pressed ? .18 : .09) : BackColor;
             Color ink = Enabled ? ForeColor : Accent.Mix(ForeColor, fill, .5);
             // Artwork-backed buttons must leave the image intact outside their rounded face.
-            if (!(Parent is ModePreview)) g.Clear(parent);
-            else base.OnPaintBackground(e);
+            g.Clear(parent);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             float d = Math.Min(18 * scale, Math.Min(Width - 2, Height - 2));
             using (GraphicsPath path = new GraphicsPath())

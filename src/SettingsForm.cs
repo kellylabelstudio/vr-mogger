@@ -378,7 +378,8 @@ namespace VRMogger
             using (GraphicsPath mask = new GraphicsPath(FillMode.Alternate))
             using (Brush outside = new SolidBrush(control.Parent.BackColor))
             {
-                mask.AddRectangle(control.ClientRectangle);
+                // Keep the outer anti-aliased edge outside the control, including on pale themes.
+                mask.AddRectangle(new Rectangle(-2,-2,control.Width+4,control.Height+4));
                 mask.StartFigure();
                 mask.AddArc(0, 0, d, d, 180, 90);
                 mask.AddArc(control.Width - d, 0, d, d, 270, 90);
@@ -423,10 +424,10 @@ namespace VRMogger
             finishDisplays = ActionButton("Done",delegate { EditDisplays(false); });
             finishDisplays.Name = "DoneDisplays";
             Push(extraCard,Line(SectionHeading("Other displays",0),finishDisplays),12);
-            Push(extraCard,LabelFor("Choose which screens to turn off during Mog Mode.",true),4);
-            Push(extraCard,LabelFor("Windows temporarily disconnects these screens. Open windows may move. The screens reconnect after the last session or when you restore the desktop.",false),16);
+            Push(extraCard,LabelFor("Turn off selected displays during Mog Mode",true),4);
+            Push(extraCard,LabelFor("Windows temporarily disconnects these screens and may move open windows. They reconnect when the last session ends or you restore the desktop.",false),16);
             extraList = Stack(); Push(extraCard,extraList,12);
-            Push(extraCard,LabelFor("Your primary screen and game displays stay on. Use Save changes to apply your choices to future sessions.",false),2);
+            Push(extraCard,LabelFor("Primary and game displays stay on. Choose Save changes to use this setup next time.",false),2);
             Push(page,extraCard,0); extraCard.Visible=false;
             monitorBox.SelectedIndexChanged += delegate { if (!loadingMonitors) LoadModes(); };
             gameBox.Changed += delegate { if (!loadingMonitors) { UpdatePin(); UpdatePreview(); UpdateOverrideHint(); } };
@@ -468,18 +469,18 @@ namespace VRMogger
                     if (eligible)
                     {
                         string id=target.Id;
-                        CheckBox option=Check(label,draft.OffDisplays.Contains(id));
+                        CheckBox option=Check("Turn off",draft.OffDisplays.Contains(id));
                         option.Name="OffDisplay"+index; option.AccessibleName="Turn off "+label+" in Mog Mode";
                         option.CheckedChanged+=delegate {
                             if (option.Checked) draft.OffDisplays.Add(id); else draft.OffDisplays.Remove(id);
                             MarkEdited(); UpdateOtherDisplays();
                         };
-                        Push(extraList,option,8);
+                        Push(extraList,Line(SectionHeading(label,0),option),12);
                     }
                     else
                     {
                         Label keep=LabelFor("Stays on",false);
-                        Push(extraList,Line(LabelFor(label,true),keep),12);
+                        Push(extraList,Line(SectionHeading(label,0),keep),12);
                     }
                     index++;
                 }
@@ -492,7 +493,7 @@ namespace VRMogger
             previewGame.Visible = !open && previewGame.Items.Count>0;
             headings.Visible = open || compactLayout != true || previewGame.Items.Count==0;
             title.Text = open ? "Displays" : titles[0];
-            subtitle.Text = open ? "Choose which screens stay active during play." : subtitles[0];
+            subtitle.Text = open ? "Manage your monitor setup." : subtitles[0];
             if (navigating) return;
             if (open) finishDisplays.Focus(); else otherDisplaysButton.Focus();
             RefreshArtwork();
@@ -612,8 +613,10 @@ namespace VRMogger
             captured.Name = "RestoreCaptured";
             customDesktop.Visible = desktopBox.Visible = !captured.Checked;
             captured.CheckedChanged += delegate { customDesktop.Visible = desktopBox.Visible = !captured.Checked; };
-            delay = new NumericUpDown { Minimum = 0, Maximum = 300, Value = draft.DelaySeconds, Width = 78, AccessibleName = "Restore delay in seconds" };
-            Push(restore, Line(LabelFor("Restore delay after games close (seconds)", false), delay), 0); Push(page, restore, 10);
+            delay = new NumericUpDown { Minimum = 0, Maximum = 300, Value = draft.DelaySeconds,
+                AccessibleName = "Restore delay in seconds", TextAlign=HorizontalAlignment.Center,
+                Width=76, Font=strongFont, BorderStyle=BorderStyle.FixedSingle };
+            Push(restore, Line(LabelFor("Restore delay in seconds", false), delay), 0); Push(page, restore, 10);
             Push(startup, SectionHeading("Startup and diagnostics",2), 5);
             autostart = Check("Start with Windows", draft.Autostart); Push(startup, autostart, 2);
             startMinimized = Check("Open in the tray at Windows sign-in", draft.StartMinimized); Push(startup, startMinimized, 2);
@@ -627,9 +630,20 @@ namespace VRMogger
 
             TableLayoutPanel files = Card(); Push(files,SectionHeading("Settings and updates",5),8);
             FlowLayoutPanel actions = Flow();
+            actions.AutoSize = false; actions.Height = 40;
+            // A hidden auto-sized flow can retain its three-row measurement after the page widens.
+            EventHandler fitActions = delegate {
+                if (actions.Width <= 0 || !actions.Visible || actions.Controls.Count != 3 || actions.Disposing) return;
+                int bottom=0;
+                foreach (Control button in actions.Controls) bottom=Math.Max(bottom,button.Bottom);
+                if (bottom > 0 && actions.Height!=bottom) actions.Height=bottom;
+            };
             Button export = ActionButton("Export saved settings…",delegate { Transfer(false); });
             Button import = ActionButton("Import settings…",delegate { Transfer(true); });
             Button updates = ActionButton("Check for updates",null);
+            actions.VisibleChanged += fitActions;
+            updates.LocationChanged += fitActions;
+            updates.SizeChanged += fitActions;
             updates.Click += async delegate {
                 updates.Enabled = false;
                 try {

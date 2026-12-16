@@ -50,7 +50,7 @@ namespace VRMogger
             var flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
             TextRenderer.DrawText(g,state.Label,Font,new Rectangle((int)(19*u),box.Top,Math.Max(1,width-(int)(22*u)),h),ink,flags);
             int detailX = box.Right+(int)(9*u);
-            if (Width-detailX > 80*u)
+            if (Width-detailX >= TextRenderer.MeasureText(state.Detail,Font).Width)
                 TextRenderer.DrawText(g,state.Detail,Font,new Rectangle(detailX,0,Width-detailX,Height),
                     highContrast ? SystemColors.WindowText : ForeColor,flags);
         }

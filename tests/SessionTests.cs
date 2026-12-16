@@ -1181,7 +1181,9 @@ internal static class SessionTests
                 CheckBox option=(CheckBox)form.Controls.Find("OffDisplay1",true)[0];
                 Assert(option.Visible && !option.Checked,"Missing opt-in");
                 Equal(0,form.Controls.Find("OffDisplay0",true).Length);
+                Equal("Turn off",option.Text);
                 option.Checked=true; Application.DoEvents();
+                for (int i=0;i<10;i++) { Thread.Sleep(20); Application.DoEvents(); }
                 string output = Environment.GetEnvironmentVariable("VRMOGGER_TEST_OUTPUT") ?? Path.GetDirectoryName(Application.ExecutablePath);
                 Directory.CreateDirectory(output); SavePreview(form,output,"other-displays-preview.png");
                 ButtonNamed(form,"DoneDisplays").PerformClick(); ButtonNamed(form,"Save").PerformClick();
