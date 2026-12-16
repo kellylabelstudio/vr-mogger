@@ -10,7 +10,7 @@ namespace VRMogger
     internal sealed class ModePreview : Panel
     {
         private DisplayMode current, mog;
-        private bool showCurrent;
+        private bool showCurrent, lightTheme, simple;
         private readonly Button compare, artOptions;
         private readonly ContextMenuStrip artMenu;
         private VisualProfile motionProfile = VisualProfile.Balanced;
@@ -23,23 +23,40 @@ namespace VRMogger
         private readonly Font metric = new Font("Segoe UI",14,FontStyle.Bold);
         private readonly Font detail = new Font("Segoe UI", 10);
         private Color themeAccent = Color.FromArgb(145, 239, 202);
-        private readonly Image brandMark;
+        private readonly Font caption = new Font("Segoe UI",9);
         private GameArtwork artwork;
         internal bool HasHero { get { return artwork != null && artwork.Hero != null; } }
         internal bool HasLogo { get { return artwork != null && artwork.Logo != null; } }
         private string gameTitle = "";
-        internal void SetAccent(Color color)
-        { if (themeAccent != color) { themeAccent = color; StudioMenu.Apply(artMenu,false,color); Invalidate(); } }
+        internal void SetTheme(Color color, bool light)
+        {
+            themeAccent = color; lightTheme = light;
+            StudioMenu.Apply(artMenu,light,color);
+            UpdateSurface();
+        }
+        private void UpdateSurface()
+        {
+            bool paper = lightTheme && !HasHero;
+            BackColor = paper ? Color.FromArgb(249,252,253) : Color.FromArgb(13,17,22);
+            ForeColor = paper ? Color.FromArgb(16,32,43) : Color.FromArgb(247,250,253);
+            foreach (Button button in new[] { compare,artOptions })
+            {
+                button.BackColor = paper ? Color.White : Color.FromArgb(33,39,46);
+                button.ForeColor = ForeColor;
+                button.FlatAppearance.BorderColor = Accent.Mix(button.BackColor,ForeColor,.16);
+            }
+            Invalidate();
+        }
         internal void SetArtwork(string title, GameArtwork value)
         {
             if (artwork != null) artwork.Dispose();
             artwork = value; gameTitle = value == null ? title : value.Title;
+            UpdateSurface();
             UpdateView();
         }
 
-        public ModePreview(Image mark)
+        public ModePreview()
         {
-            brandMark = mark;
             Name = "ModePreview";
             AccessibleRole = AccessibleRole.Grouping;
             DoubleBuffered = true;
@@ -74,6 +91,7 @@ namespace VRMogger
 
         internal void SetMotion(VisualProfile profile, bool showArt)
         {
+            simple = !showArt;
             motionProfile = profile;
             artOptions.Visible = showArt || InterfaceMotion.Allowed(profile);
             bool allowed = InterfaceMotion.Allowed(profile);
@@ -85,6 +103,7 @@ namespace VRMogger
 
         public void SetModes(DisplayMode desktop, DisplayMode game)
         {
+            if (object.Equals(current,desktop) && object.Equals(mog,game) && AccessibleName != null) return;
             current = desktop; mog = game;
             if (desktop == null || game == null) showCurrent = false;
             UpdateView();
@@ -115,7 +134,7 @@ namespace VRMogger
             base.OnLayout(e);
             if (compare == null) return;
             float unit = Math.Max(1f, Font.Height / 17f);
-            compare.Location = new Point((int)(20 * unit), Height - compare.Height - (int)(14 * unit));
+            compare.Location = new Point((int)(22 * unit), Height - compare.Height - (int)(18 * unit));
             if (artOptions != null) artOptions.Location = new Point(compare.Right + (int)(6 * unit), compare.Top);
         }
 
@@ -125,34 +144,49 @@ namespace VRMogger
             if (Width <= 0 || Height <= 0) return;
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            Color accent = Accent.Legible(themeAccent, BackColor);
-            using (LinearGradientBrush sky = new LinearGradientBrush(ClientRectangle, Color.FromArgb(19, 26, 35),
-                Accent.Mix(BackColor, themeAccent, .20), 10f)) g.FillRectangle(sky, ClientRectangle);
-
-            if (artwork != null && artwork.Hero != null)
+            float unit = g.DpiX / 96f;
+            bool paper = lightTheme && !HasHero;
+            Color accent = Accent.Legible(themeAccent,BackColor);
+            Color muted = paper ? Color.FromArgb(65,82,99) : Color.FromArgb(183,196,207);
+            DisplayMode mode = showCurrent ? current : mog;
+            bool wide = Width >= 636*unit && Height >= 212*unit;
+            bool showDiagram = !HasHero && !HasLogo && mode != null && Width >= 386*unit;
+            float diagramWidth = Math.Min(330*unit,Width*(wide ? .34f : .31f));
+            float diagramX = Width-diagramWidth-30*unit;
+            if (HasHero)
             {
                 Bitmap hero = artwork.Hero;
-                float ratio = Math.Max(Width / (float)hero.Width, Height / (float)hero.Height);
-                float w = hero.Width * ratio, h = hero.Height * ratio;
-                g.DrawImage(hero, (Width-w)/2, (Height-h)/2, w, h);
+                float ratio = Math.Max(Width/(float)hero.Width,Height/(float)hero.Height);
+                float w = hero.Width*ratio, h = hero.Height*ratio;
+                g.DrawImage(hero,(Width-w)/2,(Height-h)/2,w,h);
+                using (LinearGradientBrush fade = new LinearGradientBrush(ClientRectangle,
+                    Color.FromArgb(252,9,12,17), Color.FromArgb(30,9,12,17), 0f))
+                {
+                    fade.Blend = new Blend { Positions = new float[] { 0,.43f,.68f,1 }, Factors = new float[] { 0,.08f,.50f,1 } };
+                    g.FillRectangle(fade,ClientRectangle);
+                }
             }
             else
             {
-                float side = Math.Min(Height * .71f, Width * .24f);
-                g.DrawImage(brandMark, Width - side - Width * .06f, (Height - side) / 2f, side, side);
+                if (!simple)
+                {
+                    Color end = Accent.Mix(BackColor,themeAccent,paper ? .22 : .18);
+                    using (LinearGradientBrush sky = new LinearGradientBrush(ClientRectangle,BackColor,end,8f))
+                        g.FillRectangle(sky,ClientRectangle);
+                }
+                if (showDiagram)
+                {
+                    RectangleF box = new RectangleF(diagramX,26*unit,diagramWidth,Height-48*unit);
+                    if (!wide) box.Height = Math.Min(box.Height, compare.Top-36*unit);
+                    DisplayDiagram.Draw(g,box,mode,showCurrent ? mog : current,accent,muted,caption,showCurrent,paper,simple);
+                }
             }
-            using (LinearGradientBrush fade = new LinearGradientBrush(ClientRectangle,
-                Color.FromArgb(251, 12, 14, 18), Color.FromArgb(6, 12, 14, 18), 0f))
-            {
-                fade.Blend = new Blend { Positions = new float[] { 0, .36f, .78f, 1 }, Factors = new float[] { 0, .12f, .91f, 1 } };
-                g.FillRectangle(fade, ClientRectangle);
-            }
-            if (artwork != null && artwork.Logo != null && Width > 315)
+            if (HasLogo && Width > 340*unit)
             {
                 Bitmap logo = artwork.Logo;
-                float scale = Math.Min(1f, Math.Min(Width * .25f / logo.Width, Height * .29f / logo.Height));
-                float w = logo.Width * scale, h = logo.Height * scale;
-                g.DrawImage(logo, Width-w-18, Width < 510 ? (Height-h)*.52f : Height-h-17, w, h);
+                float scale = Math.Min(1f,Math.Min(Width*.25f/logo.Width,Height*.29f/logo.Height));
+                float w = logo.Width*scale, h = logo.Height*scale;
+                g.DrawImage(logo,Width-w-18*unit,!wide ? (Height-h)*.45f : Height-h-17*unit,w,h);
             }
 
             if (flight.IsRunning)
@@ -171,33 +205,37 @@ namespace VRMogger
                 }
                 g.Restore(flightState);
             }
-            DisplayMode mode = showCurrent ? current : mog;
-            float unit = Math.Max(1f, Font.Height / 17f);
-            int x = (int)(20*unit), top = (int)(16*unit);
-            bool wide = Width >= 630*unit && Height >= 208*unit;
+            int x=(int)(22*unit), top=(int)((wide ? 21 : 14)*unit);
             TextFormatFlags flags = TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
-            Color muted = Color.FromArgb(205,210,217);
-            string context = showCurrent ? "DESKTOP PREVIEW" : "GAME PROFILE";
-            TextRenderer.DrawText(g,context,eyebrow,new Rectangle(x,top,Width-x,eyebrow.Height+3),accent,flags);
+            string context = showCurrent ? "CURRENT DESKTOP" : "GAME PREVIEW";
+            int safeWidth = Math.Max(1,showDiagram ? (int)diagramX-x-(int)(10*unit) : HasLogo ? (int)(Width*.69f)-x : Width-2*x);
+            using (Brush stroke = new SolidBrush(accent))
+                g.FillRectangle(stroke,x,top+eyebrow.Height/2,17*unit,2*unit);
+            TextRenderer.DrawText(g,context,eyebrow,new Rectangle(x+(int)(25*unit),top,safeWidth,eyebrow.Height+3),accent,flags);
             string dimensions = mode == null ? "Unavailable" : mode.Width + " × " + mode.Height;
             string hz = mode == null ? "—" : mode.Refresh <= 1 ? "Default" : mode.Refresh + " Hz";
             string name = string.IsNullOrEmpty(gameTitle) ? (showCurrent ? "Current desktop" : "Default game mode") : gameTitle;
-            int titleTop = top + eyebrow.Height + (int)(5*unit);
-            TextRenderer.DrawText(g,name,readout,new Rectangle(x,titleTop,Width-2*x,readout.Height+4),Color.White,flags);
-            int metricsTop = titleTop + readout.Height + (int)(9*unit);
+            int titleTop = top + eyebrow.Height + (int)(4*unit);
+            TextRenderer.DrawText(g,name,readout,new Rectangle(x,titleTop,safeWidth,readout.Height+4),ForeColor,flags);
+            int metricsTop = titleTop + readout.Height + (int)((wide ? 15 : 6)*unit);
             if (wide)
             {
-                int col1 = (int)(155*unit), col2 = (int)(104*unit);
-                Metric(g,x,metricsTop,col1,"Resolution",dimensions,muted,flags);
-                Metric(g,x+col1,metricsTop,col2,"Refresh rate",hz,muted,flags);
-                string pixels = Comparison().Replace(" desktop pixels","").Replace("Same desktop pixel count","Unchanged");
-                Metric(g,x+col1+col2,metricsTop,(int)(188*unit),showCurrent ? "Preview" : "Desktop pixels",pixels,muted,flags);
+                int col1=(int)(152*unit), col2=(int)(112*unit);
+                int available = Math.Min(safeWidth-col1-col2,(int)(180*unit));
+                using (Pen line = new Pen(Color.FromArgb(65,muted)))
+                    foreach (int divider in new[] { x+col1, x+col1+col2 })
+                        g.DrawLine(line,divider-15*unit,metricsTop+2*unit,divider-15*unit,metricsTop+40*unit);
+                Metric(g,x,metricsTop,col1-(int)(12*unit),"Resolution",dimensions,muted,flags);
+                Metric(g,x+col1,metricsTop,col2-(int)(12*unit),"Refresh rate",hz,muted,flags);
+                string pixels = current == null || mog == null ? "—" : showCurrent ? "Baseline" :
+                    Comparison().Replace(" desktop pixels","").Replace("Same desktop pixel count","Unchanged");
+                Metric(g,x+col1+col2,metricsTop,available,"Desktop pixels",pixels,muted,flags);
             }
             else
             {
-                TextRenderer.DrawText(g,dimensions + "   ·   " + hz,detail,new Rectangle(x,metricsTop,Width-2*x,detail.Height+3),Color.White,flags);
-                if (metricsTop + 2*detail.Height + 4 < compare.Top)
-                    TextRenderer.DrawText(g,Comparison(),detail,new Rectangle(x,metricsTop+detail.Height+3,Width-2*x,detail.Height+2),muted,flags);
+                TextRenderer.DrawText(g,dimensions + "   ·   " + hz,detail,new Rectangle(x,metricsTop,safeWidth,detail.Height+3),ForeColor,flags);
+                if (metricsTop+2*detail.Height+4 < compare.Top)
+                    TextRenderer.DrawText(g,Comparison(),detail,new Rectangle(x,metricsTop+detail.Height+3,safeWidth,detail.Height+2),muted,flags);
             }
             SettingsForm.RoundCorners(this, g);
         }
@@ -205,12 +243,12 @@ namespace VRMogger
         private void Metric(Graphics graphics,int x,int y,int width,string label,string value,Color muted,TextFormatFlags flags)
         {
             TextRenderer.DrawText(graphics,label,detail,new Rectangle(x,y,width-4,detail.Height+2),muted,flags);
-            TextRenderer.DrawText(graphics,value,metric,new Rectangle(x,y+detail.Height+3,width-4,metric.Height+2),Color.White,flags);
+            TextRenderer.DrawText(graphics,value,metric,new Rectangle(x,y+detail.Height+3,width-4,metric.Height+2),ForeColor,flags);
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { artMenu.Dispose(); if (artwork != null) artwork.Dispose(); flightTimer.Dispose(); eyebrow.Dispose(); readout.Dispose(); metric.Dispose(); detail.Dispose(); }
+            if (disposing) { artMenu.Dispose(); if (artwork != null) artwork.Dispose(); flightTimer.Dispose(); caption.Dispose(); eyebrow.Dispose(); readout.Dispose(); metric.Dispose(); detail.Dispose(); }
             base.Dispose(disposing);
         }
     }

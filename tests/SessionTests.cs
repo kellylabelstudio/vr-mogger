@@ -319,14 +319,81 @@ internal static class SessionTests
         Test("Accent presets expose names, respond to keyboard selection and preserve a custom RGB", AccentPresets);
         Test("Accent grid reflows without hiding or overlapping rectangular color targets", AccentLayout);
         Test("First-run tour skips or finishes without saving or switching", Tour);
+        Test("Process name prefilter includes SteamVR, media, mixed case and Unicode", delegate {
+            Settings s = new Settings(); s.Triggers.Add("Beat Saber.exe");
+            GameWatcher.ProcessScan scan = new GameWatcher.ProcessScan(s);
+            Assert(scan.MayMatch('b') && scan.MayMatch('B') && !scan.MayMatch('x'),"ASCII prefilter");
+            Assert(!scan.MayMatch('V'),"Unwanted VR checks");
+            s.ShareMedia = true; Assert(new GameWatcher.ProcessScan(s).MayMatch('v'),"Media missing");
+            s.ShareMedia = false; s.SteamVROnly = true;
+            Assert(new GameWatcher.ProcessScan(s).MayMatch('V'),"SteamVR missing");
+            s.Triggers.Add("遊戲.exe"); scan = new GameWatcher.ProcessScan(s);
+            Assert(scan.MayMatch('遊') && scan.MayMatch('B'),"Lost non-ASCII title");
+        });
+        Test("The preview preserves pixel area and aspect ratio in both directions", delegate {
+            RectangleF box = new RectangleF(20,40,300,150);
+            RectangleF a = DisplayDiagram.Fit(Desktop,Game,box), b = DisplayDiagram.Fit(Game,Desktop,box);
+            Assert(box.Contains(a) && a.Contains(b),"Unexpected preview bounds");
+            Assert(Math.Abs(b.Width*b.Height/(a.Width*a.Height)-4.0/9) < .0001,"Incorrect pixel ratio");
+            DisplayMode portrait = new DisplayMode(1080,1920,60);
+            RectangleF rotated = DisplayDiagram.Fit(portrait,Desktop,box);
+            Assert(box.Contains(rotated) && Math.Abs(rotated.Width/rotated.Height-9.0/16)<.0001,"Portrait stretched");
+            Assert(DisplayDiagram.Fit(null,Desktop,box).IsEmpty,"Missing display drew a frame");
+        });
         if (Environment.OSVersion.Platform == PlatformID.Win32NT)
+        {
             Test("Windows game handle skips repeated process snapshots", delegate {
                 using (GameWatcher watcher = new GameWatcher())
                 {
                     string exe = Path.GetFileName(Application.ExecutablePath); Settings s = new Settings(); s.Triggers.Add(exe);
-                    Equal(exe, watcher.Match(s, false)); Equal(exe, watcher.Match(s, true)); Equal(1, watcher.SnapshotCount);
+                    GameWatcher.ProcessScan scan = new GameWatcher.ProcessScan(s);
+                    Equal(exe,watcher.Match(s,false,scan));
+                    Assert(scan.NamesDecoded >= 1,"No executable was decoded");
+                    scan.BeginPoll(); Equal(exe,watcher.Match(s,true,scan)); Equal(1,scan.SnapshotCount);
                 }
             });
+            Test("Two monitor watchers and media share one process snapshot per idle poll", delegate {
+                string dir = TempFolder(); Fixture f = new Fixture();
+                Settings s = f.Settings;
+                s.Triggers.Add("Absent-game-17425.exe"); s.Triggers.Add("Absent-game-14725.exe");
+                s.GameDisplays[s.Triggers[1]] = "external"; s.ShareMedia = true;
+                Settings chat = new Settings(); chat.Triggers.Add("VRChat.exe");
+                try
+                {
+                    using (MonitorSessions fleet = new MonitorSessions(f.Displays,dir))
+                    using (GameWatcher media = new GameWatcher())
+                    {
+                        fleet.Configure(s);
+                        Equal(2,fleet.Slots.Count());
+                        fleet.Poll(false,0); Equal(0,fleet.Scan.SnapshotCount);
+                        for (int i = 1; i <= 12; i++)
+                        {
+                            Equal(null,fleet.Poll(true,i*5000));
+                            media.Match(chat,false,fleet.Scan);
+                            Equal(i,fleet.Scan.SnapshotCount);
+                        }
+                        Equal(0,f.Displays.Writes.Count);
+                        Console.WriteLine("12 idle polls, two monitors and media: " + fleet.Scan.SnapshotCount + " snapshots");
+                    }
+                }
+                finally { Directory.Delete(dir,true); }
+            });
+            Test("Shared snapshot keeps trigger ordering, SteamVR gating and media independent", delegate {
+                string exe = Path.GetFileName(Application.ExecutablePath);
+                Settings s = new Settings(); s.Triggers.Add(exe.ToUpperInvariant()); s.Triggers.Add("explorer.exe");
+                Settings media = new Settings(); media.Triggers.Add(exe);
+                GameWatcher.ProcessScan scan = new GameWatcher.ProcessScan(s);
+                using (GameWatcher a = new GameWatcher())
+                using (GameWatcher b = new GameWatcher())
+                {
+                    Equal(s.Triggers[0],a.Match(s,false,scan));
+                    s.SteamVROnly = true;
+                    Equal(null,a.Match(s,false,scan));
+                    Equal(exe,b.Match(media,false,scan));
+                    Equal(1,scan.SnapshotCount);
+                }
+            });
+        }
         else Console.WriteLine("SKIP Windows process-handle probe (requires Windows)");
         Test("1.3 settings and unfinished session load without rewriting either file", ExistingFiles);
         Test("Settings window layout and screenshot", UiScreenshot);

@@ -11,7 +11,7 @@ Var IsUpdate
 Var AppGuard
 Var SetupGuard
 !define ROOT "${__FILEDIR__}\.."
-!define VERSION "1.7.0-beta.2"
+!define VERSION "1.7.0-beta.3"
 Name "VR Mogger ${VERSION}"
 OutFile "${ROOT}\dist\VRMogger-${VERSION}-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\VRMogger"
@@ -20,7 +20,7 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 ShowInstDetails show
 ShowUninstDetails show
-VIProductVersion "1.7.0.1"
+VIProductVersion "1.7.0.3"
 VIAddVersionKey /LANG=1033 "ProductName" "VR Mogger"
 VIAddVersionKey /LANG=1033 "CompanyName" "Kelly Label Studio x MK2XX2"
 VIAddVersionKey /LANG=1033 "FileDescription" "VR Mogger beta setup"

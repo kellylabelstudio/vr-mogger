@@ -108,7 +108,7 @@ namespace VRMogger
             if (!(Parent is ModePreview)) g.Clear(parent);
             else base.OnPaintBackground(e);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            float d = Math.Min(14 * scale, Math.Min(Width - 2, Height - 2));
+            float d = Math.Min(18 * scale, Math.Min(Width - 2, Height - 2));
             using (GraphicsPath path = new GraphicsPath())
             {
                 float w = Width - 1.5f, h = Height - 1.5f;
@@ -151,7 +151,7 @@ namespace VRMogger
                 ControlPaint.DrawFocusRectangle(g,focus,ink,fill);
             }
         }
-        private static void DrawGlyph(Graphics g, Pen p, int glyph)
+        internal static void DrawGlyph(Graphics g, Pen p, int glyph)
         {
             switch (glyph)
             {
@@ -238,17 +238,19 @@ namespace VRMogger
         protected override void WndProc(ref Message m)
         {
             base.WndProc(ref m);
-            if (m.Msg != 0x000F || !IsHandleCreated || SystemInformation.HighContrast || Width < 20) return;
-            using (Graphics g = Graphics.FromHwnd(Handle))
+            const int PaintWindow = 0x000F, Print = 0x0317, PrintClient = 0x0318;
+            bool printing = (m.Msg == Print || m.Msg == PrintClient) && m.WParam != IntPtr.Zero;
+            if ((!printing && m.Msg != PaintWindow) || !IsHandleCreated || SystemInformation.HighContrast || Width < 20) return;
+            using (Graphics g = printing ? Graphics.FromHdc(m.WParam) : Graphics.FromHwnd(Handle))
             {
                 float scale = g.DpiX / 96f;
                 int pad = Math.Max(4,(int)(8 * scale));
                 Color ink = Enabled ? ForeColor : Accent.Mix(ForeColor,BackColor,.42);
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.Clear(Parent == null ? BackColor : Parent.BackColor);
-                using (GraphicsPath face = StudioShape.Rounded(new RectangleF(.5f,.5f,Width-1,Height-1),5*scale))
+                using (Brush surface = new SolidBrush(Parent == null ? BackColor : Parent.BackColor)) g.FillRectangle(surface,ClientRectangle);
+                using (GraphicsPath face = StudioShape.Rounded(new RectangleF(.5f,.5f,Width-1,Height-1),7*scale))
                 using (Brush fill = new SolidBrush(BackColor))
-                using (Pen border = new Pen(Focused ? Accent.Legible(SelectionColor,BackColor) : Accent.Mix(BackColor,ForeColor,.19)))
+                using (Pen border = new Pen(Focused ? Accent.Legible(SelectionColor,BackColor) : Accent.Mix(BackColor,ForeColor,.15)))
                 { g.FillPath(fill,face); g.DrawPath(border,face); }
                 Rectangle r = new Rectangle(pad,0,Math.Max(0,Width-4*pad),Height);
                 TextRenderer.DrawText(g,Text,Font,r,ink,TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter |

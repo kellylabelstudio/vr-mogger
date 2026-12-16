@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0-beta.3
+
+- Move the game picker to the header, refresh the light and OLED themes, and compare resolutions with a scaled display diagram when game artwork is unavailable.
+- Reuse one process scan across monitor profiles and the optional media watcher. Reuse the native entry buffer and skip decoding names with unrelated initials. Active games still use their existing process handles.
+- Reduce work when opening a settings page and refreshing the list of supported modes.
+
 ## 1.7.0-beta.2
 
 - Replace the four labeled accent buttons with 16 rectangular swatches. A checkmark identifies the selection. The palette supports keyboard navigation, hover names, and named radio buttons for assistive technology.

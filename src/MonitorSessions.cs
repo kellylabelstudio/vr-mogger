@@ -21,6 +21,8 @@ namespace VRMogger
         private readonly IDisplayService displays;
         private readonly string folder;
         private readonly List<Slot> slots = new List<Slot>();
+        internal GameWatcher.ProcessScan Scan { get; private set; }
+        private readonly Func<Slot,string> matchGame;
         private SessionController trial;
         private int summaryCount;
         private AutomationStatus multiStatus;
@@ -28,8 +30,8 @@ namespace VRMogger
         internal Action<string> Error;
         internal bool IsPaused { get; private set; }
         internal IEnumerable<Slot> Slots { get { return slots.ToArray(); } }
-        internal bool HasSession { get { return slots.Any(s => s.Session.HasSession); } }
-        internal bool RecoveryNeedsAttention { get { return slots.Any(s => s.Session.RecoveryNeedsAttention); } }
+        internal bool HasSession { get { return slots.Exists(s => s.Session.HasSession); } }
+        internal bool RecoveryNeedsAttention { get { return slots.Exists(s => s.Session.RecoveryNeedsAttention); } }
         internal AutomationStatus Describe(bool setupNeeded,bool hasGames,AutomationStatus connection)
         {
             if (RecoveryNeedsAttention) return AutomationStatus.Recovery;
@@ -74,7 +76,7 @@ namespace VRMogger
         }
         internal MonitorSessions(IDisplayService displayService,string directory)
         {
-            displays = displayService; folder = directory;
+            displays = displayService; folder = directory; matchGame = Match;
             if (!Directory.Exists(folder)) return;
             List<string> paths = new List<string>(Directory.GetFiles(folder,"monitor-*.recovery"));
             string legacy = Path.Combine(folder,"recovery.ini");
@@ -106,6 +108,7 @@ namespace VRMogger
         }
         internal void Configure(Settings settings)
         {
+            Scan = new GameWatcher.ProcessScan(settings);
             foreach (Slot slot in slots) { slot.Profile = null; slot.WatchFailed = false; slot.Session.ClearEntryFailure(); slot.Watcher.Dispose(); }
             foreach (string game in settings.Triggers)
             {
@@ -121,8 +124,8 @@ namespace VRMogger
             }
         }
         internal string Poll(bool watch,long now)
-        { return Poll(watch,now,Match); }
-        private static string Match(Slot slot) { return slot.Watcher.Match(slot.Profile,slot.Session.IsActive); }
+        { Scan.BeginPoll(); return Poll(watch,now,matchGame); }
+        private string Match(Slot slot) { return slot.Watcher.Match(slot.Profile,slot.Session.IsActive,Scan); }
         internal string Poll(bool watch,long now,Func<Slot,string> match)
         {
             string first = null;
@@ -138,7 +141,13 @@ namespace VRMogger
             return first;
         }
         private static readonly Settings Empty = new Settings();
-        internal bool GameRunning() { return slots.Any(s => s.Profile != null && s.Watcher.Match(s.Profile,false) != null); }
+        internal bool GameRunning()
+        {
+            Scan.BeginPoll();
+            foreach (Slot slot in slots)
+                if (slot.Profile != null && slot.Watcher.Match(slot.Profile,false,Scan) != null) return true;
+            return false;
+        }
         internal bool TryEnter(Settings settings,bool manual,long now,out string error)
         { return ForDisplay(settings.DisplayId).Session.TryEnter(settings,manual,now,out error); }
         internal bool BeginTest(string id,DisplayMode mode,Func<long> now,out string error)

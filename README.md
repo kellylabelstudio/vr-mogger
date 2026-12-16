@@ -6,7 +6,7 @@ A Windows tray app that applies a resolution and refresh rate per game and monit
 
 ## Beta status
 
-Version **1.7.0-beta.2** adds 16 accent swatches to Appearance. A fresh install or the first dashboard opened after upgrading from a version before 1.7 offers **Take the quick tour** and **I’ll look around myself**. Either choice is remembered locally. You can replay the tour from Appearance.
+Version **1.7.0-beta.3** brings the game picker into the Display header, compares desktop and game resolutions at the same scale when artwork is unavailable, and shares process checks between monitors. The 16 accent swatches and custom colors are still in Appearance. A fresh install or the first dashboard opened after upgrading from a version before 1.7 offers **Take the quick tour** and **I’ll look around myself**. Either choice is remembered locally. You can replay the tour from Appearance.
 
 ## Use it
 
@@ -65,7 +65,7 @@ In VRChat, open the Action Menu and enable OSC under **OSC → Enabled**. In VR 
 
 ## During play
 
-With the dashboard closed, the tray has no image renderer or artwork download loop. The watcher normally takes a native process-name snapshot per configured target every five seconds while looking for a game. During a matched session it checks the game handle every two seconds, plus a SteamVR handle if required. It scans again when a tracked process exits or a driver, process-access issue, or settings change requires it. Detection pauses when automation is paused or no triggers are configured. Pending display restoration retains its retry timer.
+With the dashboard closed, the tray has no image renderer or artwork download loop. While idle the watcher checks for games every five seconds. All monitors and the optional VRChat media check share at most one native process snapshot per poll. The watcher reuses a single buffer, skips unrelated initials before decoding names, and retains only matches for that poll. During a matched session it checks the game handle every two seconds, plus a SteamVR handle if required. It scans again when a tracked process exits or a driver, process-access issue, or settings change requires it. Display detection pauses when automation is paused or no triggers are configured. Opted-in media sharing checks for VRChat independently. Pending display restoration retains its retry timer.
 
 Only one artwork load runs at a time. Changing the game, hiding the Display page, minimizing, or closing cancels the load and releases its displayed bitmaps. Hero thumbnails fit within 960 × 310 and logos within 240 × 88. Downloaded thumbnails live in an 8 MiB bounded cache under `%LocalAppData%\VRMogger\Artwork`. The game banner animates only when you choose **Play headset flyby**.
 
