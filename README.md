@@ -6,7 +6,7 @@ A Windows tray app that applies a resolution and refresh rate per game and monit
 
 ## Beta status
 
-Version **1.7.0-beta.4** adds a single window header, a new High profile and optional control of extra displays. To see the headset artwork, select **Appearance → Visual profile → High** and choose **Save changes**. Balanced remains the default. A fresh install or the first dashboard opened after upgrading from a version before 1.7 offers **Take the quick tour** and **I’ll look around myself**. Either choice is remembered locally. You can replay the tour from Appearance.
+Version **1.7.0-beta.5** puts the live status and window buttons above the page title and game picker. Game settings share one row on wide displays and stack on smaller windows. To see the headset artwork, select **Appearance → Visual profile → High** and choose **Save changes**. Balanced remains the default. A fresh install or the first dashboard opened after upgrading from a version before 1.7 offers **Take the quick tour** and **I’ll look around myself**. Either choice is remembered locally. You can replay the tour from Appearance.
 
 ## Use it
 
@@ -44,7 +44,7 @@ VR Mogger requests the original arrangement back when the last session ends, inc
 | Yellow exclamation · Action required | Setup needs attention, the watch list is empty, one of several monitors is missing, or a saved desktop could not be restored. |
 | Blue ring · Session activity | A game mode, manual mode, test or restore delay is active. The label describes which. |
 
-The footer shows a reason alongside the status when space permits. Hover over the badge or open the tray menu to read the full message in a narrow window. The status colors are independent of the selected accent. Windows monitor changes and the Refresh button update connection status.
+The upper left of the main area shows the status and, when there is room, the reason beside it. Hover over the badge or open the tray menu to read the full message in a narrow window. The status colors are independent of the selected accent. Windows monitor changes and the Refresh button update connection status.
 
 ## Artwork and appearance
 

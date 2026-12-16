@@ -152,7 +152,7 @@ namespace VRMogger
             if (compare == null) return;
             float unit = Math.Max(1f, Font.Height / 17f);
             compare.Location = new Point((int)(22 * unit), Height - compare.Height - (int)(18 * unit));
-            if (artOptions != null) artOptions.Location = new Point(compare.Right + (int)(6 * unit), compare.Top);
+            if (artOptions != null) artOptions.Location = new Point(compare.Right + (int)(10 * unit), compare.Top);
         }
 
         protected override void OnPaint(PaintEventArgs e)

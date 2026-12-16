@@ -18,7 +18,7 @@ namespace VRMogger
         private readonly StudioFont face = new StudioFont();
         private readonly Font headingFont, brandFont, strongFont, smallFont, bodyFont;
         private CheckBox useGameArt;
-        private TableLayoutPanel headings;
+        private TableLayoutPanel gameFields, gameTarget;
         private readonly string[] navNames = { "Display", "Games", "Preferences", "Appearance" };
         private readonly string[] titles = { "Display", "Game library", "Preferences", "Appearance" };
         private readonly string[] subtitles = { "Set the default monitor and game mode.",
@@ -234,8 +234,8 @@ namespace VRMogger
             shortcut.AutoSize = false; shortcut.Height = smallFont.Height*2+24;
             shortcut.Padding = new Padding(10,0,0,0);
             rail.Controls.Add(shortcut);
-            headings = Stack();
-            title = new Label { AutoSize = true, Font = headingFont };
+            TableLayoutPanel headings = Stack();
+            title = new Label { Name = "PageTitle", AutoSize = true, Font = headingFont };
             subtitle = LabelFor("", false); Push(headings, title, 1); Push(headings, subtitle, 0);
             ThemePill pill = new ThemePill { Name = "Theme", Size = new Size(72,34), Light = draft.LightTheme };
             theme = pill;
@@ -251,15 +251,21 @@ namespace VRMogger
             };
             previewGame.AccessibleName = "Preview game";
             tips.SetToolTip(previewGame,"Preview this game’s display settings");
-            TableLayoutPanel header = Stack(); headerArea = Line(Line(headings,previewGame),FrameTools());
-            Push(header,headerArea,0);
+            // Window commands stay fixed across pages. Page-specific controls have their own row.
+            status = new StatusReadout { Font = smallFont, Height = smallFont.Height + 12, Tag = "muted" };
+            SetStatus(automation);
+            TableLayoutPanel header = Stack();
+            headerArea = Line(status,FrameTools()); headerArea.Name = "TitleBar";
+            Push(header,headerArea,10);
+            TableLayoutPanel pageHeading = Line(headings,previewGame); pageHeading.Name = "PageHeading";
+            Push(header,pageHeading,0);
             tourText = LabelFor("", false);
             Button skip = ActionButton("Skip", delegate { EndTour(); }); skip.Name = "SkipTour";
             tourNext = ActionButton("Next", delegate { if (tourStep == 1) ShowTour(2); else EndTour(); });
-            tourNext.Name = "TourNext"; tourNext.Margin = new Padding(5, 0, 0, 0);
+            tourNext.Name = "TourNext"; tourNext.Margin = new Padding(10, 0, 0, 0);
             FlowLayoutPanel tourButtons = Flow(); tourButtons.WrapContents = false; tourButtons.Controls.Add(skip); tourButtons.Controls.Add(tourNext);
             tourRow = Line(tourText, tourButtons); tourRow.Tag = "card"; tourRow.Padding = new Padding(7);
-            Push(header, tourRow, 0); tourRow.Visible = false;
+            Push(header, tourRow, 0); tourRow.Margin = new Padding(0,12,0,0); tourRow.Visible = false;
             header.Margin = new Padding(0, 0, 0, 16); workspace.Controls.Add(header, 0, 0);
             Panel viewport = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty }; workspace.Controls.Add(viewport, 0, 1);
             TableLayoutPanel[] contents = { DisplayPage(), GamesPage(), PreferencesPage(), AppearancePage() };
@@ -268,17 +274,14 @@ namespace VRMogger
                 Panel page = new Panel { AutoScroll = true, Dock = DockStyle.Fill, Visible = false };
                 page.Controls.Add(contents[i]); pages[i] = page; viewport.Controls.Add(page);
             }
-            status = new StatusReadout { Font = smallFont, Height = smallFont.Height + 12, Tag = "muted" };
-            SetStatus(automation);
             FlowLayoutPanel actions = new FlowLayoutPanel { WrapContents = false, AutoSize = true, Margin = Padding.Empty };
-            Button cancel = ActionButton("Close", null); cancel.DialogResult = DialogResult.Cancel;
+            Button cancel = ActionButton("Close", null); cancel.Name = "CloseDashboard"; cancel.DialogResult = DialogResult.Cancel;
             saveButton = ActionButton("Save changes", delegate { SaveEdits(); }); saveButton.Tag = "primary"; saveButton.Name = "Save";
-            saveButton.Margin = new Padding(8, 0, 0, 0); actions.Controls.Add(cancel); actions.Controls.Add(saveButton);
-            TableLayoutPanel signature = Stack(); Push(signature,status,3);
+            saveButton.Margin = new Padding(12, 0, 0, 0); actions.Controls.Add(cancel); actions.Controls.Add(saveButton);
             Label credit = LabelFor("KELLY LABEL STUDIO x MK2XX2", false); credit.Name = "StudioCredit";
-            credit.AutoSize = false; credit.Height = smallFont.Height + 3;
-            credit.AutoEllipsis = true; credit.UseMnemonic = false; Push(signature,credit,0);
-            footer = Line(signature, actions); footer.Tag = "rail";
+            credit.AutoSize = false; credit.Height = smallFont.Height + 6;
+            credit.TextAlign = ContentAlignment.MiddleLeft; credit.AutoEllipsis = true; credit.UseMnemonic = false;
+            footer = Line(credit, actions); footer.Name = "Footer"; footer.Tag = "rail";
             shell.Controls.Add(footer, 0, 1); AcceptButton = saveButton; CancelButton = cancel;
         }
 
@@ -317,8 +320,7 @@ namespace VRMogger
                     brand.Visible = !compact;
                     shortcut.Visible = !compact;
                     subtitle.Visible = !compact;
-                    headings.Visible = !compact || section != 0 || !previewGame.Visible;
-                    previewGame.Width = Pixels(compact ? 142 : 158);
+                    previewGame.Width = Pixels(compact ? 164 : 199);
                     links.Controls.Clear(); links.ColumnStyles.Clear(); links.RowStyles.Clear();
                     links.ColumnCount = compact ? nav.Length : 1; links.RowCount = compact ? 1 : nav.Length;
                     for (int col = 0; col < links.ColumnCount; col++) links.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/links.ColumnCount));
@@ -330,8 +332,9 @@ namespace VRMogger
                         links.Controls.Add(nav[i], compact ? i : 0, compact ? 0 : i);
                     }
                     int pad = Pixels(compact ? 15 : 24);
-                    workspace.Padding = new Padding(pad,Pixels(compact ? 10 : 14),pad,Pixels(12));
-                    footer.Padding = new Padding(Pixels(compact ? 12 : 22),Pixels(8),Pixels(compact ? 12 : 22),Pixels(8));
+                    workspace.Padding = new Padding(pad,Pixels(compact ? 6 : 10),pad,Pixels(12));
+                    int inset = Pixels(compact ? 12 : 24), vertical = Pixels(compact ? 7 : 8);
+                    footer.Padding = new Padding(inset,vertical,inset,vertical);
                     links.ResumeLayout(true); rail.ResumeLayout(true); workspace.ResumeLayout(true);
                 }
                 bool paired = ClientSize.Width - (compact ? 0 : rail.Width) >= Pixels(735);
@@ -348,11 +351,22 @@ namespace VRMogger
                     modeCard.Margin = paired ? new Padding(Pixels(6),0,0,0) : Padding.Empty;
                     fieldGrid.Controls.Add(monitorCard,0,0); fieldGrid.Controls.Add(modeCard,paired ? 1 : 0,paired ? 0 : 1);
                     fieldGrid.ResumeLayout(true);
+                    // Keep the same controls, tab order, selections and focus across breakpoints.
+                    gameFields.SuspendLayout();
+                    gameFields.ColumnStyles.Clear(); gameFields.RowStyles.Clear();
+                    gameFields.ColumnCount = 2; gameFields.RowCount = 2;
+                    gameFields.SetCellPosition(overrideBox,paired ? new TableLayoutPanelCellPosition(1,0) : new TableLayoutPanelCellPosition(0,1));
+                    gameFields.ColumnCount = paired ? 2 : 1; gameFields.RowCount = paired ? 1 : 2;
+                    gameFields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,paired ? 46 : 100));
+                    if (paired) gameFields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,54));
+                    for (int i=0; i<gameFields.RowCount; i++) gameFields.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                    gameTarget.Margin = paired ? new Padding(0,0,Pixels(12),0) : new Padding(0,0,0,Pixels(14));
+                    gameFields.ResumeLayout(true);
                 }
                 int heroHeight = Pixels(ClientSize.Height < Pixels(560) ? 193 : compact ? 212 : 260);
                 // Leave room for both mode cards before falling back to vertical scrolling.
                 if (paired && !compact)
-                    heroHeight = Math.Max(Pixels(216),Math.Min(heroHeight,ClientSize.Height-Pixels(442)));
+                    heroHeight = Math.Max(Pixels(216),Math.Min(heroHeight,ClientSize.Height-Pixels(454)));
                 if (preview.Height != heroHeight) preview.Height = heroHeight;
             }
             finally { arranging = false; }
@@ -399,25 +413,25 @@ namespace VRMogger
             monitorBox = Choice("Target monitor");
             Button refresh = ActionButton("Refresh", delegate { RefreshMonitors(); if (RefreshConnections != null) RefreshConnections(); });
             Push(display,Line(SectionHeading("Target monitor",0),refresh),12);
-            Push(display,monitorBox,14);
+            Push(display,StudioChoice.Field(monitorBox),14);
             monitorStatus = LabelFor("", false); Push(display, monitorStatus, 6);
             desktopReadout = LabelFor("",true); desktopReadout.Name = "CurrentDesktop";
             otherDisplaysButton = ActionButton("Other displays",delegate { EditDisplays(true); });
             otherDisplaysButton.Name="OtherDisplays"; otherDisplaysButton.Visible=false;
             Push(display,Line(desktopReadout,otherDisplaysButton),0);
             TableLayoutPanel mode = modeCard = Card(); mode.Name = "ModeCard"; Label defaultTitle = SectionHeading("Default game mode",2);
-            defaultTitle.Padding = new Padding(34,7,0,5); Push(mode,defaultTitle,8);
+            defaultTitle.Padding = new Padding(34,7,0,5); Push(mode,defaultTitle,12);
             gameBox = new ModePicker("Default Mog Mode",false); Push(mode, gameBox, 12);
             testMode = ActionButton("Test this mode",delegate { TestSelectedMode(gameBox.SelectedMode); });
             testMode.Name = "TestMode"; testMode.Enabled = false;
-            previewScope = LabelFor("", false); Push(mode,previewScope,10);
+            previewScope = LabelFor("", false); Push(mode,previewScope,14);
             pinMode = ActionButton("Pin to tray",delegate {
                 DisplayTarget target = monitorBox.SelectedItem as DisplayTarget; DisplayMode value = gameBox.SelectedMode;
                 if (target == null || value == null) return;
                 if (draft.Favorites.RemoveAll(p => p.Matches(target.Id,value)) == 0) draft.Favorites.Add(new FavoriteMode(target.Id,value));
                 MarkEdited(); UpdatePin();
             }); pinMode.Name = "PinMode";
-            FlowLayoutPanel modeActions = Flow(); pinMode.Margin = new Padding(0,0,6,0);
+            FlowLayoutPanel modeActions = Flow(); pinMode.Margin = new Padding(0,0,10,0);
             modeActions.Controls.Add(pinMode); modeActions.Controls.Add(testMode); Push(mode,modeActions,0);
             fieldGrid = Stack(); display.Dock = mode.Dock = DockStyle.Fill; Push(page,fieldGrid,0);
             extraCard = Card(); extraCard.Name = "OtherDisplaysCard";
@@ -495,7 +509,6 @@ namespace VRMogger
             preview.Visible = fieldGrid.Visible = !open;
             extraCard.Visible = open;
             previewGame.Visible = !open && previewGame.Items.Count>0;
-            headings.Visible = open || compactLayout != true || previewGame.Items.Count==0;
             title.Text = open ? "Displays" : titles[0];
             subtitle.Text = open ? "Manage your monitor setup." : subtitles[0];
             if (navigating) return;
@@ -513,12 +526,12 @@ namespace VRMogger
                 reveal.Text = addEditor.Visible ? "Done adding" : "Add game…";
                 if (addEditor.Visible) processInput.Focus();
             };
-            Push(library,Line(SectionHeading("Watched games",1),reveal),8);
+            Push(library,Line(SectionHeading("Watched games",1),reveal),12);
             triggers = new ListBox { Name = "TriggerList", AccessibleName = "Games to watch", DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = Font.Height + 16, Height = 104,
                 BorderStyle = BorderStyle.None, IntegralHeight = false, HorizontalScrollbar = true };
             triggers.DrawItem += DrawGame;
             foreach (string name in draft.Triggers) triggers.Items.Add(name);
-            Push(library, triggers, 6);
+            Push(library, triggers, 12);
             Push(addEditor, LabelFor("Executable name", false), 4);
             processInput = new TextBox { Name = "ProcessName", AccessibleName = "Executable name", BorderStyle = BorderStyle.FixedSingle };
             processInput.KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; AddTrigger(processInput.Text); } };
@@ -528,20 +541,20 @@ namespace VRMogger
                     if (dialog.ShowDialog(this) == DialogResult.OK) AddTrigger(dialog.FileName);
             });
             remove = ActionButton("Remove", delegate { RemoveTrigger(); }); remove.Name = "Remove";
-            browse.Margin = new Padding(5, 0, 0, 0);
+            browse.Margin = new Padding(10, 0, 0, 0);
             FlowLayoutPanel edits = Flow(); edits.WrapContents = false; edits.Controls.Add(add); edits.Controls.Add(browse);
-            Push(addEditor, Line(processInput, edits), 6);
+            Push(addEditor, Line(processInput, edits), 12);
             FlowLayoutPanel games = Flow();
             Button vrchat = ActionButton("+ VRChat", delegate { AddTrigger("VRChat.exe"); }); vrchat.Name = "AddVRChat";
             Button saber = ActionButton("+ Beat Saber", delegate { AddTrigger("Beat Saber.exe"); }); saber.Name = "AddBeatSaber";
-            saber.Margin = new Padding(5, 0, 0, 0);
+            saber.Margin = new Padding(10, 0, 0, 0);
             games.Controls.Add(vrchat); games.Controls.Add(saber); Push(addEditor,games,0);
-            Button scan = ActionButton("Import from Steam…",null); scan.Margin = new Padding(5,0,0,0);
+            Button scan = ActionButton("Import from Steam…",null); scan.Name = "ImportSteam";
             scan.Click += delegate { ImportSteam(scan); };
             FlowLayoutPanel imports = Flow(); imports.Controls.Add(scan); scan.Margin = Padding.Empty;
-            Push(library,Line(imports,remove),4);
-            Push(library,addEditor,0); addEditor.Padding = new Padding(0,8,0,0); addEditor.Visible = false;
-            Push(page, library, 10);
+            Push(library,Line(imports,remove),0);
+            Push(library,addEditor,0); addEditor.Padding = new Padding(0,14,0,0); addEditor.Visible = false;
+            Push(page, library, 14);
             TableLayoutPanel profile = Card();
             Button link = ActionButton("Artwork  ▾",null); link.Name = "LinkArt";
             ContextMenuStrip art = new ContextMenuStrip(); link.ContextMenuStrip = art;
@@ -554,9 +567,11 @@ namespace VRMogger
             art.Items.Add("Link Steam game…",null,delegate { LinkSteamGame(); });
             link.Click += delegate { if (triggers.SelectedItem != null) { StudioMenu.Apply(art,draft.LightTheme,AccentColor); art.Show(link,new Point(0,link.Height)); } };
             link.Disposed += delegate { art.Dispose(); };
-            Push(profile, Line(SectionHeading("Selected game settings",2), link), 4);
+            Push(profile, Line(SectionHeading("Selected game settings",2), link), 14);
             gameMonitor = Choice("Monitor for this game");
-            Push(profile,LabelFor("Monitor",false),3); Push(profile,gameMonitor,6);
+            gameFields = Stack(); gameTarget = Stack();
+            Push(gameTarget,ModePicker.Caption("Monitor",0),6);
+            Push(gameTarget,StudioChoice.Field(gameMonitor),0);
             gameMonitor.SelectedIndexChanged += delegate {
                 string name = triggers.SelectedItem as string;
                 if (loadingOverride || name == null) return;
@@ -564,11 +579,15 @@ namespace VRMogger
                 if (chosen == null) draft.GameDisplays.Remove(name); else draft.GameDisplays[name] = chosen.Id;
                 MarkEdited(); LoadOverride(); UpdatePreview();
             };
-            overrideBox = new ModePicker("Game override",true); Push(profile, overrideBox, 5);
+            overrideBox = new ModePicker("Game override",true);
+            overrideBox.Dock = DockStyle.Top;
+            gameFields.RowCount = 2;
+            gameFields.Controls.Add(gameTarget,0,0); gameFields.Controls.Add(overrideBox,0,1);
+            Push(profile,gameFields,16);
             overrideHint = LabelFor("", false);
             testOverride = ActionButton("Test game mode",delegate { TestSelectedMode(overrideBox.SelectedMode ?? gameBox.SelectedMode,OverrideTarget()); });
             testOverride.Name = "TestOverride"; testOverride.Enabled = false;
-            Push(profile,Line(overrideHint,testOverride),0); Push(page, profile, 10);
+            Push(profile,Line(overrideHint,testOverride),0); Push(page, profile, 14);
             steamOnly = Check("Require SteamVR for automatic switching", draft.SteamVROnly); Push(page, steamOnly, 6);
             triggers.SelectedIndexChanged += delegate { LoadOverride(); SyncGamePicker(); };
             overrideBox.Changed += delegate {
@@ -613,7 +632,7 @@ namespace VRMogger
             Push(restore, captured, 4);
             desktopBox = new ModePicker("Custom desktop mode",false);
             Label customDesktop = LabelFor("Custom desktop mode",false);
-            Push(restore,customDesktop,3); Push(restore,desktopBox,8);
+            Push(restore,customDesktop,8); Push(restore,desktopBox,14);
             captured.Name = "RestoreCaptured";
             customDesktop.Visible = desktopBox.Visible = !captured.Checked;
             captured.CheckedChanged += delegate { customDesktop.Visible = desktopBox.Visible = !captured.Checked; };
@@ -659,7 +678,7 @@ namespace VRMogger
                 } catch (Exception ex) { if (!IsDisposed) MessageBox.Show(this,ex.Message,"Check for updates"); }
                 finally { if (!updates.IsDisposed) updates.Enabled = true; }
             };
-            foreach (Button button in new[] { export, import, updates }) { button.Margin = new Padding(0,0,6,4); actions.Controls.Add(button); }
+            foreach (Button button in new[] { export, import, updates }) { button.Margin = new Padding(0,0,10,10); actions.Controls.Add(button); }
             Push(files,actions,0); Push(page,files,4);
             foreach (TableLayoutPanel group in new[] { restore,startup,media,files })
                 group.Padding = new Padding(18,12,18,12);
@@ -720,7 +739,7 @@ namespace VRMogger
             profileBox = Choice("Visual profile"); profileBox.Width = 138;
             profileBox.Items.AddRange(new object[] { "Low", "Balanced", "High", "Custom" }); profileBox.SelectedIndex = (int)draft.Visuals;
             profileHint = LabelFor("",false);
-            Push(visuals,Line(SectionHeading("Visual profile",2), profileBox),5); Push(visuals,profileHint,0);
+            Push(visuals,Line(SectionHeading("Visual profile",2), profileBox),10); Push(visuals,profileHint,0);
             customVisuals = Stack();
             showArt = Check("Show game artwork",draft.CustomArtwork);
             transitions = Check("Animate buttons and switches",draft.CustomTransitions);
@@ -754,7 +773,7 @@ namespace VRMogger
             Push(images,useGameArt,4);
             Push(images, downloadArt, 4);
             Push(images, LabelFor("Local Steam artwork is used first. Downloaded thumbnails share an 8 MiB cache.", false), 0);
-            Push(page, images, 10);
+            Push(page, images, 14);
             Button tour = ActionButton("Quick tour", delegate { ShowTour(1); }); tour.Name = "StartTour";
             Push(page, Line(LabelFor("Review display and game setup.", false), tour), 0);
             return page;
@@ -812,7 +831,7 @@ namespace VRMogger
                 Label guide = LabelFor("Take a two-step tour to choose a monitor and set up your games.",false);
                 Push(sheet,guide,18);
                 Button start = ActionButton("Take the quick tour",null); start.Name = "TakeTour";
-                start.Tag = "primary"; start.DialogResult = DialogResult.OK; Push(sheet,start,6);
+                start.Tag = "primary"; start.DialogResult = DialogResult.OK; Push(sheet,start,10);
                 Button skip = ActionButton("I’ll look around myself",null); skip.Name = "LookAround";
                 skip.DialogResult = DialogResult.Cancel; Push(sheet,skip,0);
                 dialog.AcceptButton = start; dialog.CancelButton = skip;
@@ -925,7 +944,6 @@ namespace VRMogger
                 foreach (string n in triggers.Items) previewGame.Items.Add(n);
                 previewGame.SelectedItem = triggers.SelectedItem; previewGame.Enabled = previewGame.Items.Count > 0;
                 previewGame.Visible = section == 0 && previewGame.Enabled;
-                headings.Visible = compactLayout != true || section != 0 || !previewGame.Enabled;
             }
             finally { previewGame.EndUpdate(); syncing = false; }
             UpdatePreview(); RefreshArtwork();
@@ -941,7 +959,6 @@ namespace VRMogger
             pages[index].BringToFront();
             title.Text = titles[index]; subtitle.Text = subtitles[index];
             subtitle.Visible = compactLayout != true;
-            headings.Visible = compactLayout != true || index != 0 || previewGame.Items.Count == 0;
             previewGame.Visible = index == 0 && previewGame.Items.Count != 0;
             if (index == 0) UpdateOtherDisplays();
             if (!themed) ApplyTheme(); else ApplyNavigation();
@@ -1056,7 +1073,7 @@ namespace VRMogger
                 Label remaining = LabelFor("",false); Push(content,remaining,12);
                 Button revert = ActionButton("Revert now",null); revert.DialogResult = DialogResult.Cancel;
                 Button keep = ActionButton("Keep on desktop",null); keep.Tag = "primary"; keep.DialogResult = DialogResult.Yes;
-                keep.Margin = new Padding(7,0,0,0);
+                keep.Margin = new Padding(10,0,0,0);
                 FlowLayoutPanel buttons = Flow(); buttons.Controls.Add(revert); buttons.Controls.Add(keep); Push(content,buttons,0);
                 revert.Name = "RevertNow"; keep.Name = "KeepDesktop";
                 dialog.CancelButton = revert; dialog.AcceptButton = revert;

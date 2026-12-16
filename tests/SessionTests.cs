@@ -475,6 +475,8 @@ internal static class SessionTests
         Test("Interrupted display session waits for an explicit recovery answer", ExtraRestart);
         Test("Secondary screens are local, opt-in and hidden on a single display", ExtraSettings);
         Test("Settings window layout and screenshot", UiScreenshot);
+        Test("Window commands, status and page header occupy separate rows above the slim footer", DashboardRows);
+        Test("Game fields and action buttons have clear gaps on wide and narrow layouts", FieldSpacing);
         Test("Dashboard reflows across sizes and keeps the credit and actions visible", ResponsiveDashboard);
         Test("Dashboard preview, quick-add, override, theme and save", DashboardEdits);
         Test("Dashboard cancel leaves saved settings untouched", DashboardCancel);
@@ -1278,6 +1280,98 @@ internal static class SessionTests
         finally { Directory.Delete(folder,true); }
     }
 
+    private static Rectangle BoundsOf(Form form,string name)
+    {
+        Control item = form.Controls.Find(name,true)[0];
+        Assert(item.Visible,name+" is hidden");
+        return form.RectangleToClient(item.RectangleToScreen(item.ClientRectangle));
+    }
+    private static void DashboardRows()
+    {
+        Fixture f=new Fixture(); f.Settings.Triggers.Add("VRChat.exe");
+        using (SettingsForm form=new SettingsForm(f.Settings,f.Displays,delegate { return null; },SystemIcons.Application))
+        {
+            form.Show(); Application.DoEvents();
+            float dpi; using (Graphics g=form.CreateGraphics()) dpi=g.DpiX/96f;
+            foreach (int width in new[] { 1010,545,454,1100 })
+            {
+                form.ClientSize=new Size((int)(width*dpi),(int)(680*dpi));
+                foreach (string page in new[] { "Display","Games","Preferences","Appearance" })
+                {
+                    ButtonNamed(form,"Page"+page).PerformClick(); Application.DoEvents();
+                    Rectangle status=BoundsOf(form,"AutomationStatus"), tools=BoundsOf(form,"FrameTools");
+                    Rectangle heading=BoundsOf(form,"PageTitle"), rail=BoundsOf(form,"Navigation");
+                    Assert(status.Right<=tools.Left && status.Top<tools.Bottom && status.Bottom>tools.Top,
+                        "Status collided with title buttons at "+width);
+                    Assert(!status.IntersectsWith(rail) && Math.Abs(status.Left-heading.Left)<=2 &&
+                        heading.Top>=tools.Bottom+6*dpi,"Page heading / status alignment at "+width+" on "+page);
+                    if (page=="Display")
+                    {
+                        Rectangle picker=BoundsOf(form,"Preview game");
+                        Assert(picker.Top>=tools.Bottom+6*dpi && picker.Left>=heading.Right+8*dpi &&
+                            Math.Abs(picker.Right-tools.Right)<=2,"Game picker is crowded or misaligned at "+width);
+                    }
+                    Rectangle footer=BoundsOf(form,"Footer"), close=BoundsOf(form,"CloseDashboard");
+                    Rectangle save=BoundsOf(form,"Save"), credit=BoundsOf(form,"StudioCredit");
+                    Assert(footer.Contains(credit) && footer.Contains(close) && footer.Contains(save) &&
+                        footer.Height<=save.Height+20*dpi && Math.Abs(credit.Top+credit.Bottom-save.Top-save.Bottom)<=4 &&
+                        close.Left>=credit.Right+6*dpi && save.Left>=close.Right+8*dpi,
+                        "Footer spacing at "+width+": "+footer+" / "+credit+" / "+close+" / "+save);
+                }
+            }
+        }
+    }
+    private static void CheckChoice(Form form,string name)
+    {
+        Control choice=form.Controls.Find(name,true)[0];
+        Rectangle area=choice.RectangleToScreen(choice.ClientRectangle);
+        for (Control parent=choice.Parent;parent!=null;parent=parent.Parent)
+        {
+            Panel viewport=parent as Panel;
+            if (viewport!=null && viewport.AutoScroll) break;
+            Rectangle box=parent.RectangleToScreen(parent.ClientRectangle);
+            Assert(box.Contains(area),name+" clipped by "+parent.GetType().Name+" "+parent.Name+" at "+area+" / "+box);
+        }
+    }
+    private static void FieldSpacing()
+    {
+        Fixture f=new Fixture(); f.Settings.Visuals=VisualProfile.High; f.Settings.LightTheme=true;
+        f.Settings.Triggers.Add("VRChat.exe"); f.Settings.Triggers.Add("Beat Saber.exe");
+        string output=Environment.GetEnvironmentVariable("VRMOGGER_TEST_OUTPUT") ?? Path.GetDirectoryName(Application.ExecutablePath);
+        Directory.CreateDirectory(output);
+        using (SettingsForm form=new SettingsForm(f.Settings,f.Displays,delegate { return null; },SystemIcons.Application))
+        {
+            form.Show(); form.TestRequested=delegate { }; form.SetTestAvailable(true); Application.DoEvents();
+            float dpi; using (Graphics g=form.CreateGraphics()) dpi=g.DpiX/96f;
+            foreach (int width in new[] { 1100,805,545,454,1010 })
+            {
+                form.ClientSize=new Size((int)(width*dpi),(int)(720*dpi));
+                ButtonNamed(form,"PageGames").PerformClick(); Application.DoEvents();
+                if (width==1100 || width==545)
+                    SavePreview(form,output,width==1100 ? "games-light-preview.png" : "games-small-preview.png");
+                Rectangle monitor=BoundsOf(form,"Monitor for this game"), resolution=BoundsOf(form,"Game override resolution");
+                Rectangle rate=BoundsOf(form,"Game override refresh rate"), test=BoundsOf(form,"TestOverride");
+                foreach (string field in new[] { "Monitor for this game","Game override resolution","Game override refresh rate" })
+                    CheckChoice(form,field);
+                Assert(rate.Left-resolution.Right>=9*dpi && Math.Abs(rate.Top-resolution.Top)<=1,
+                    "Refresh rate crowds the resolution at "+width);
+                Assert(width>=1000 ? resolution.Left-monitor.Right>=9*dpi && Math.Abs(monitor.Top-resolution.Top)<=2 :
+                    resolution.Top-monitor.Bottom>=12*dpi,"Unexpected monitor arrangement at "+width+" "+monitor+" / "+resolution);
+                Assert(test.Top-Math.Max(rate.Bottom,resolution.Bottom)>=10*dpi &&
+                    monitor.Top-BoundsOf(form,"LinkArt").Bottom>=12*dpi,"Game actions too close to selectors at "+width);
+                Assert(BoundsOf(form,"ImportSteam").Top-BoundsOf(form,"TriggerList").Bottom>=8*dpi,"Import button touches game list");
+                ButtonNamed(form,"PageDisplay").PerformClick(); Application.DoEvents();
+                foreach (string field in new[] { "Target monitor","Default Mog Mode resolution","Default Mog Mode refresh rate" })
+                    CheckChoice(form,field);
+                Assert(BoundsOf(form,"TestMode").Left-BoundsOf(form,"PinMode").Right>=8*dpi,"Mode buttons crowded at "+width);
+                ButtonNamed(form,"PagePreferences").PerformClick();
+                CheckBox captured=(CheckBox)form.Controls.Find("RestoreCaptured",true)[0];
+                captured.Checked=false; Application.DoEvents();
+                CheckChoice(form,"Custom desktop mode resolution"); CheckChoice(form,"Custom desktop mode refresh rate");
+                captured.Checked=true;
+            }
+        }
+    }
     private static void ResponsiveDashboard()
     {
         Fixture f = new Fixture(); f.Settings.Triggers.Add("VRChat.exe"); f.Settings.DownloadArt = false;

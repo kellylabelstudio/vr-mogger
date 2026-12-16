@@ -19,18 +19,20 @@ namespace VRMogger
 
         internal ModePicker(string name, bool allowDefault)
         {
-            Name = name; inherit = allowDefault; AutoSize = true; Margin = Padding.Empty;
+            Name = name; inherit = allowDefault; AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink; Margin = Padding.Empty;
             ColumnCount = 2; RowCount = 2;
             RowStyles.Add(new RowStyle(SizeType.AutoSize)); RowStyles.Add(new RowStyle(SizeType.AutoSize));
             ColumnStyles.Add(new ColumnStyle(SizeType.Percent,63));
             ColumnStyles.Add(new ColumnStyle(SizeType.Percent,37));
             resolution = Box(name + " resolution"); rate = Box(name + " refresh rate");
-            rate.Margin = new Padding(6,0,0,0); rate.FormattingEnabled = true;
+            rate.FormattingEnabled = true;
             rate.Format += delegate(object sender,ListControlConvertEventArgs e) {
                 DisplayMode mode = e.ListItem as DisplayMode; e.Value = mode == null ? "Auto" : mode.Refresh > 1 ? mode.Refresh + " Hz" : "Default Hz";
             };
-            Controls.Add(Caption("Resolution",0),0,0); Controls.Add(Caption("Refresh rate",6),1,0);
-            Controls.Add(resolution,0,1); Controls.Add(rate,1,1);
+            Controls.Add(Caption("Resolution",0),0,0); Controls.Add(Caption("Refresh rate",12),1,0);
+            Panel rateField = StudioChoice.Field(rate);
+            rateField.Margin = new Padding(12,0,0,0);
+            Controls.Add(StudioChoice.Field(resolution),0,1); Controls.Add(rateField,1,1);
             resolution.SelectedIndexChanged += delegate {
                 if (filling) return;
                 FillRates(SelectedMode); NotifyChange();
@@ -38,8 +40,8 @@ namespace VRMogger
             rate.SelectedIndexChanged += delegate { if (!filling) NotifyChange(); };
             resolution.SelectionChangeCommitted += EditedByUser; rate.SelectionChangeCommitted += EditedByUser;
         }
-        private static Label Caption(string title,int indent)
-        { return new Label { Text = title, AutoSize = true, Tag = "muted", Margin = new Padding(indent,0,0,3) }; }
+        internal static Label Caption(string title,int indent)
+        { return new Label { Text = title, AutoSize = true, Tag = "muted", Margin = new Padding(indent,0,0,6) }; }
         private static ComboBox Box(string label)
         {
             return new StudioChoice { Name = label, AccessibleName = label, Dock = DockStyle.Top, Margin = Padding.Empty,

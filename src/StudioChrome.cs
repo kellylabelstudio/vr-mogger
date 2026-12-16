@@ -230,6 +230,24 @@ namespace VRMogger
     {
         internal Color SelectionColor = SystemColors.Highlight;
         internal StudioChoice() { DrawMode = DrawMode.OwnerDrawFixed; SetMetrics(); }
+
+        // A DropDownList can display taller than the size WinForms remembers for an auto row.
+        // Give the table an ordinary panel with the full height of the native edit surface.
+        internal static Panel Field(ComboBox choice)
+        {
+            Panel row = new Panel { Dock = DockStyle.Top, Margin = Padding.Empty, TabStop = false };
+            choice.Dock = DockStyle.Top;
+            row.Controls.Add(choice);
+            EventHandler measure = delegate {
+                int height = Math.Max(choice.MinimumSize.Height,choice.Height);
+                if (row.Height != height && !row.Disposing) row.Height = height;
+            };
+            choice.SizeChanged += measure;
+            choice.FontChanged += measure;
+            choice.HandleCreated += measure;
+            measure(null,EventArgs.Empty);
+            return row;
+        }
         private void SetMetrics()
         {
             ItemHeight = Font.Height + Math.Max(6,Font.Height/2);

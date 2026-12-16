@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0-beta.5
+
+- Place the live automation status at the top left of the workspace, opposite the theme and window buttons. Move page titles and the game selector to a separate row.
+- Center the studio credit beside Close and Save changes in a shorter footer.
+- Give monitor and mode fields their full displayed height. Align game settings on wide screens, stack them in narrow windows and increase spacing between actions throughout the dashboard.
+
 ## 1.7.0-beta.4
 
 - Combine theme and window controls in a draggable header. Refresh the dashboard typography, section icons, spacing and game preview.
