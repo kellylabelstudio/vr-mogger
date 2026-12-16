@@ -80,6 +80,7 @@ namespace VRMogger
             string hex; int rgb;
             if (v.TryGetValue("Accent", out hex) && hex.Length == 6 && int.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out rgb))
                 settings.AccentRgb = rgb;
+            settings.PreferGameArt = ReadBool(v,"PreferGameArt",false);
             settings.DownloadArt = ReadBool(v, "DownloadArt", true);
             string profile; VisualProfile parsed;
             if (v.TryGetValue("VisualProfile", out profile) && Enum.TryParse(profile, true, out parsed) && Enum.IsDefined(typeof(VisualProfile), parsed))
@@ -135,6 +136,7 @@ namespace VRMogger
                 b.AppendLine("Favorite." + i + "=" + AtomicFile.Encode(pin.DisplayId) + "|" + pin.Mode.Serialize());
             }
             b.AppendLine("Accent=" + settings.AccentRgb.ToString("X6", CultureInfo.InvariantCulture));
+            b.AppendLine("PreferGameArt=" + settings.PreferGameArt);
             b.AppendLine("DownloadArt=" + settings.DownloadArt);
             b.AppendLine("VisualProfile=" + settings.Visuals);
             b.AppendLine("CustomArtwork=" + settings.CustomArtwork);

@@ -1,4 +1,4 @@
-VR MOGGER 1.7.0-beta.3
+VR MOGGER 1.7.0-beta.4
 Kelly Label Studio x MK2XX2
 
 1. Installed copy: run the new Setup EXE and click Update. Leave setup

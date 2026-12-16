@@ -435,6 +435,38 @@ internal static class SessionTests
                 picker.SetModes(new DisplayMode[0],null); Equal(null,picker.SelectedMode); Equal(1,resolution.Items.Count);
             }
         });
+        Test("Studio illustration stays off in Low and is released when the dashboard changes page",delegate {
+            Fixture f = new Fixture(); f.Settings.Visuals = VisualProfile.High; f.Settings.Triggers.Add("VRChat.exe");
+            using (SettingsForm form = new SettingsForm(f.Settings,f.Displays,delegate { return null; },SystemIcons.Application))
+            {
+                form.Show(); Application.DoEvents();
+                ModePreview hero = (ModePreview)form.Controls.Find("ModePreview",true)[0];
+                Assert(hero.HasStudio,"High did not load the embedded illustration");
+                ButtonNamed(form,"PageAppearance").PerformClick(); Assert(!hero.HasStudio,"Hidden page retained illustration");
+                ComboBox profiles = (ComboBox)form.Controls.Find("Visual profile",true)[0];
+                profiles.SelectedIndex = (int)VisualProfile.Low;
+                ButtonNamed(form,"PageDisplay").PerformClick();
+                Assert(!hero.HasStudio && !hero.HasHero,"Low decoded artwork");
+            }
+        });
+        if (Environment.OSVersion.Platform == PlatformID.Win32NT && !SystemInformation.HighContrast)
+            Test("Integrated frame supports resizing, drag, zoom, restore and close",delegate {
+                Fixture f = new Fixture();
+                using (SettingsForm form = new SettingsForm(f.Settings,f.Displays,delegate { return null; },SystemIcons.Application))
+                {
+                    form.Show(); Application.DoEvents();
+                    Console.WriteLine("Dashboard typeface: " + form.Font.Name);
+                    Equal(13,form.FrameHit(new Point(1,1)));
+                    Equal(2,form.FrameHit(new Point(40,30)));
+                    Button zoom = ButtonNamed(form,"WindowMaximize");
+                    Equal(1,form.FrameHit(form.PointToClient(zoom.PointToScreen(new Point(12,12)))));
+                    zoom.PerformClick(); Application.DoEvents(); Equal(FormWindowState.Maximized,form.WindowState);
+                    zoom.PerformClick(); Application.DoEvents(); Equal(FormWindowState.Normal,form.WindowState);
+                    ButtonNamed(form,"WindowMinimize").PerformClick(); Application.DoEvents(); Equal(FormWindowState.Minimized,form.WindowState);
+                    form.WindowState = FormWindowState.Normal; Application.DoEvents();
+                    ButtonNamed(form,"WindowClosewindow").PerformClick(); Application.DoEvents(); Assert(!form.Visible,"Close left the form visible");
+                }
+            });
         Test("Settings window layout and screenshot", UiScreenshot);
         Test("Dashboard reflows across sizes and keeps the credit and actions visible", ResponsiveDashboard);
         Test("Dashboard preview, quick-add, override, theme and save", DashboardEdits);
@@ -978,6 +1010,7 @@ internal static class SessionTests
         Fixture f = new Fixture(); f.Settings.Triggers.Add("VRChat.exe"); f.Settings.Triggers.Add("Beat Saber.exe");
         f.Settings.GameOverrides["Beat Saber.exe"] = new DisplayMode(2560, 1440, 144);
         string sample = Environment.GetEnvironmentVariable("VRMOGGER_PREVIEW_STEAM");
+        if (string.IsNullOrEmpty(sample)) f.Settings.Visuals = VisualProfile.High;
         using (SettingsForm form = new SettingsForm(f.Settings, f.Displays, delegate(Settings s) { return null; }, SystemIcons.Application, false, null, sample))
         {
             form.Show(); Application.DoEvents();
@@ -1049,6 +1082,7 @@ internal static class SessionTests
     {
         Fixture f = new Fixture(); f.Settings.Triggers.Add("VRChat.exe"); f.Settings.DownloadArt = false;
         string sample = Environment.GetEnvironmentVariable("VRMOGGER_PREVIEW_STEAM");
+        if (string.IsNullOrEmpty(sample)) f.Settings.Visuals = VisualProfile.High;
         string output = Environment.GetEnvironmentVariable("VRMOGGER_TEST_OUTPUT") ?? Path.GetDirectoryName(Application.ExecutablePath);
         using (SettingsForm form = new SettingsForm(f.Settings,f.Displays,delegate { return null; },SystemIcons.Application,false,null,sample))
         {

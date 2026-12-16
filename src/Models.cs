@@ -40,7 +40,7 @@ namespace VRMogger
         public bool IsPrimary { get; private set; }
         public DisplayTarget(string id, string deviceName, string name, bool primary)
         { Id = id; DeviceName = deviceName; Name = name; IsPrimary = primary; }
-        public override string ToString() { return DeviceName.Replace(@"\\.\", "") + " - " + Name + (IsPrimary ? " (primary)" : ""); }
+        public override string ToString() { return DeviceName.Replace(@"\\.\", "") + "   ·   " + Name + (IsPrimary ? " (primary)" : ""); }
     }
 
     public enum VisualProfile { Low, Balanced, High, Custom }
@@ -91,6 +91,7 @@ namespace VRMogger
         }
         public int AccentRgb = 0x91efca;
         public bool DownloadArt = true;
+        public bool PreferGameArt;
         public Dictionary<string, int> SteamIds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, string> GameTitles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public DisplayMode GameMode = new DisplayMode(1280, 720, 60);

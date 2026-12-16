@@ -11,7 +11,7 @@ Var IsUpdate
 Var AppGuard
 Var SetupGuard
 !define ROOT "${__FILEDIR__}\.."
-!define VERSION "1.7.0-beta.3"
+!define VERSION "1.7.0-beta.4"
 Name "VR Mogger ${VERSION}"
 OutFile "${ROOT}\dist\VRMogger-${VERSION}-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\VRMogger"
@@ -20,7 +20,7 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 ShowInstDetails show
 ShowUninstDetails show
-VIProductVersion "1.7.0.3"
+VIProductVersion "1.7.0.4"
 VIAddVersionKey /LANG=1033 "ProductName" "VR Mogger"
 VIAddVersionKey /LANG=1033 "CompanyName" "Kelly Label Studio x MK2XX2"
 VIAddVersionKey /LANG=1033 "FileDescription" "VR Mogger beta setup"
@@ -217,6 +217,7 @@ Section "VR Mogger"
   SetOutPath "$INSTDIR"
   File /oname=VRMogger.pending "${ROOT}\bin\VRMogger.exe"
   File "${ROOT}\LICENSE"
+  File "${ROOT}\assets\DM-Sans-OFL.txt"
   File "${ROOT}\README.md"
   File "${ROOT}\START-HERE.txt"
   File "${ROOT}\CHANGELOG.md"
@@ -289,6 +290,7 @@ keep_startup:
   SetRegView 32
   Delete "$INSTDIR\VRMogger.exe"
   Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\DM-Sans-OFL.txt"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\START-HERE.txt"
   Delete "$INSTDIR\CHANGELOG.md"

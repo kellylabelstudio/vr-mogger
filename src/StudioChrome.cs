@@ -60,7 +60,7 @@ namespace VRMogger
     internal sealed class StudioButton : Button
     {
         internal int Glyph = -1, MarkerDirection = 1;
-        internal bool ShowGlyph = true, SelectedPage;
+        internal bool ShowGlyph = true, SelectedPage, Rich;
         internal float Transition = 1;
 
         private bool hovered, pressed;
@@ -114,7 +114,13 @@ namespace VRMogger
                 float w = Width - 1.5f, h = Height - 1.5f;
                 path.AddArc(.5f, .5f, d, d, 180, 90); path.AddArc(w-d, .5f, d, d, 270, 90);
                 path.AddArc(w-d,h-d,d,d,0,90); path.AddArc(.5f,h-d,d,d,90,90); path.CloseFigure();
-                using (Brush brush = new SolidBrush(fill)) g.FillPath(brush,path);
+                if (Rich && Enabled && (SelectedPage || (Tag as string) == "primary") && !SystemInformation.HighContrast)
+                {
+                    Color end = SelectedPage ? Accent.Mix(fill,parent,.57) : Accent.Mix(fill,Color.White,.18);
+                    using (Brush gloss = new LinearGradientBrush(ClientRectangle,fill,end,18f)) g.FillPath(gloss,path);
+                    using (Pen rim = new Pen(Accent.Mix(fill,ink,.15))) g.DrawPath(rim,path);
+                }
+                else using (Brush brush = new SolidBrush(fill)) g.FillPath(brush,path);
                 if (FlatAppearance.BorderSize > 0)
                     using (Pen pen = new Pen(FlatAppearance.BorderColor)) g.DrawPath(pen,path);
             }
@@ -161,6 +167,12 @@ namespace VRMogger
                     g.DrawRectangle(p,1,3,4,12); g.DrawRectangle(p,8,3,3,12); g.DrawLine(p,14,4,17,15); break;
                 case 2:
                     g.DrawLine(p,1,5,16,5); g.DrawLine(p,1,13,16,13); g.DrawEllipse(p,4,3,4,4); g.DrawEllipse(p,10,11,4,4); break;
+                case 4:
+                    g.DrawLines(p,new[] { new PointF(2,2),new PointF(16,2),new PointF(16,12),new PointF(9,12),
+                        new PointF(5,16),new PointF(5,12),new PointF(2,12),new PointF(2,2) });
+                    g.DrawLine(p,5,7,12,7); break;
+                case 5:
+                    g.DrawArc(p,2,2,14,14,-65,288); g.DrawLine(p,2,1,2,5); g.DrawLine(p,2,5,6,5); break;
                 case 3:
                     g.DrawEllipse(p,1,1,15,15);
                     using (Brush brush = new SolidBrush(p.Color)) g.FillPie(brush,1,1,15,15,270,180); break;

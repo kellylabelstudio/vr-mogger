@@ -6,7 +6,7 @@ A Windows tray app that applies a resolution and refresh rate per game and monit
 
 ## Beta status
 
-Version **1.7.0-beta.3** brings the game picker into the Display header, compares desktop and game resolutions at the same scale when artwork is unavailable, and shares process checks between monitors. The 16 accent swatches and custom colors are still in Appearance. A fresh install or the first dashboard opened after upgrading from a version before 1.7 offers **Take the quick tour** and **I’ll look around myself**. Either choice is remembered locally. You can replay the tour from Appearance.
+Version **1.7.0-beta.4** brings the game picker into the Display header, compares desktop and game resolutions at the same scale when artwork is unavailable, and shares process checks between monitors. The 16 accent swatches and custom colors are still in Appearance. A fresh install or the first dashboard opened after upgrading from a version before 1.7 offers **Take the quick tour** and **I’ll look around myself**. Either choice is remembered locally. You can replay the tour from Appearance.
 
 ## Use it
 
