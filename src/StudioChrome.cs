@@ -8,12 +8,25 @@ namespace VRMogger
 {
     internal static class WindowCaption
     {
+        private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        private const int DWMWCP_ROUND = 2;
+
         [DllImport("dwmapi.dll", PreserveSig = true)]
         private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
         private static int ColorRef(Color color) { return color.R | (color.G << 8) | (color.B << 16); }
 
-        internal static void Apply(Form form, bool light, Color background, Color foreground)
+        internal static void Initialize(Form form, bool light, Color background, Color foreground)
+        {
+            if (!form.IsHandleCreated || Environment.OSVersion.Platform != PlatformID.Win32NT) return;
+            // Once per HWND. Windows owns the radius and the square edges when snapped or maximized.
+            // An unsupported attribute leaves the system frame intact.
+            int corners = DWMWCP_ROUND;
+            DwmSetWindowAttribute(form.Handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref corners, sizeof(int));
+            ApplyColors(form, light, background, foreground);
+        }
+
+        internal static void ApplyColors(Form form, bool light, Color background, Color foreground)
         {
             if (!form.IsHandleCreated || Environment.OSVersion.Platform != PlatformID.Win32NT) return;
             bool system = SystemInformation.HighContrast;

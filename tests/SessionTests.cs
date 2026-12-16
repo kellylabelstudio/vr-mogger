@@ -467,7 +467,8 @@ internal static class SessionTests
                     ButtonNamed(form,"WindowClosewindow").PerformClick(); Application.DoEvents(); Assert(!form.Visible,"Close left the form visible");
                 }
             });
-        Test("High settles at idle and drops its bitmap on minimize", HighIdle);
+        foreach (VisualProfile profile in Enum.GetValues(typeof(VisualProfile)))
+            Test(profile + " uses the native frame and settles at idle", delegate { DashboardIdle(profile); });
         Test("Windows path layout and retained desktop paths", DisplayLayout);
         Test("Only opted-in extra displays disconnect and restore on last exit", ExtraSessions);
         Test("Trial modes and pinned targets never turn off their own display", ExtraTests);
@@ -1014,34 +1015,57 @@ internal static class SessionTests
             Equal(0,f.Displays.Writes.Count);
         }
     }
-    private static void HighIdle()
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
+
+    private static void CheckWindowCorners(Form form)
     {
-        Fixture f=new Fixture(); f.Settings.Visuals=VisualProfile.High;
+        Assert(form.Region == null && !form.AllowTransparency, "Dashboard uses a custom mask or layered window");
+        if (Environment.OSVersion.Platform != PlatformID.Win32NT) return;
+        // The runner can report the requested policy even when its virtual desktop draws square edges.
+        int preference;
+        int result = DwmGetWindowAttribute(form.Handle, 33, out preference, sizeof(int));
+        if (result < 0)
+        {
+            Console.WriteLine("DWM corner readback unavailable (0x{0:X8}), using system behavior", result);
+            return;
+        }
+        Console.WriteLine("DWM corner preference: {0}", preference);
+        Equal(2,preference);
+    }
+
+    private static void DashboardIdle(VisualProfile profile)
+    {
+        Fixture f=new Fixture(); f.Settings.Visuals=profile; f.Settings.DownloadArt=false;
         f.Settings.Triggers.Add("VRChat.exe");
         using (SettingsForm form=new SettingsForm(f.Settings,f.Displays,delegate { return null; },SystemIcons.Application))
         using (System.Diagnostics.Process process=System.Diagnostics.Process.GetCurrentProcess())
         {
             form.Show(); Application.DoEvents();
+            CheckWindowCorners(form);
             ModePreview hero=(ModePreview)form.Controls.Find("ModePreview",true)[0];
-            int paints=0;
+            int paints=0, framePaints=0;
             hero.Paint+=delegate { paints++; };
+            form.Paint+=delegate { framePaints++; };
             foreach (FormWindowState state in new[] { FormWindowState.Normal, FormWindowState.Minimized })
             {
                 form.WindowState=state;
                 for (int i=0;i<10;i++) { Application.DoEvents(); Thread.Sleep(50); }
-                Equal(state==FormWindowState.Normal,hero.HasStudio);
-                paints=0; process.Refresh();
+                Equal(profile==VisualProfile.High && state==FormWindowState.Normal,hero.HasStudio);
+                paints=framePaints=0; process.Refresh();
                 TimeSpan start=process.TotalProcessorTime;
                 var sample=System.Diagnostics.Stopwatch.StartNew();
                 while (sample.ElapsedMilliseconds<5000) { Application.DoEvents(); Thread.Sleep(50); }
                 sample.Stop(); process.Refresh();
-                Console.WriteLine("High dashboard {0} | {1} ms | test process CPU {2:F1} ms | preview paints {3}",
-                    state,sample.ElapsedMilliseconds,(process.TotalProcessorTime-start).TotalMilliseconds,paints);
+                Console.WriteLine("{0} dashboard {1} | {2} ms | test process CPU {3:F1} ms | preview paints {4} | form paints {5}",
+                    profile,state,sample.ElapsedMilliseconds,(process.TotalProcessorTime-start).TotalMilliseconds,paints,framePaints);
                 // A desktop exposure can cause a few legitimate paints. Continuous rendering cannot.
-                Assert(paints<20,"Unexpected idle rendering loop");
+                Assert(paints<20 && framePaints<20,"Unexpected idle rendering loop");
             }
             form.WindowState=FormWindowState.Normal; Application.DoEvents();
-            Assert(hero.HasStudio,"Illustration missing on restore");
+            Equal(profile==VisualProfile.High,hero.HasStudio);
+            ButtonNamed(form,"Theme").PerformClick(); Application.DoEvents();
+            CheckWindowCorners(form);
         }
     }
 

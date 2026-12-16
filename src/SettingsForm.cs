@@ -375,7 +375,7 @@ namespace VRMogger
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            if (draft != null) WindowCaption.Apply(this,draft.LightTheme,Tone(0x0d1014,0xeaf0f5),Tone(0xf4f5f6,0x24272b));
+            if (draft != null) WindowCaption.Initialize(this,draft.LightTheme,Tone(0x0d1014,0xeaf0f5),Tone(0xf4f5f6,0x24272b));
         }
 
         private TableLayoutPanel Card()
@@ -843,7 +843,7 @@ namespace VRMogger
                 dialog.ClientSize = new Size(width,Math.Min(Screen.FromControl(this).WorkingArea.Height - Pixels(64),sheet.GetPreferredSize(new Size(width,0)).Height));
                 dialog.AutoScroll = true; sheet.Dock = DockStyle.Top;
                 PaintControls(dialog,Tone(0x141517,0xffffff));
-                dialog.HandleCreated += delegate { WindowCaption.Apply(dialog,draft.LightTheme,dialog.BackColor,dialog.ForeColor); };
+                dialog.HandleCreated += delegate { WindowCaption.Initialize(dialog,draft.LightTheme,dialog.BackColor,dialog.ForeColor); };
                 dialog.Shown += delegate { start.Focus(); };
                 bool takeTour = dialog.ShowDialog(this) == DialogResult.OK;
                 if (WelcomeDismissed != null) WelcomeDismissed();
@@ -884,7 +884,7 @@ namespace VRMogger
                     all.CheckedChanged += delegate { fill(); }; fill();
                     Button add = ActionButton("Add selected",null); add.DialogResult = DialogResult.OK; dialog.AcceptButton = add;
                     Push(layout,add,0); dialog.Controls.Add(layout); PaintControls(dialog,Tone(0x101010,0xf8f9fa));
-                    WindowCaption.Apply(dialog,draft.LightTheme,dialog.BackColor,dialog.ForeColor);
+                    dialog.HandleCreated += delegate { WindowCaption.Initialize(dialog,draft.LightTheme,dialog.BackColor,dialog.ForeColor); };
                     if (dialog.ShowDialog(this) != DialogResult.OK) return;
                     foreach (var game in found)
                     {
@@ -927,7 +927,7 @@ namespace VRMogger
                     Value = SteamGame.ForTrigger(name, draft).Id, AccessibleName = "Steam App ID" };
                 Button apply = ActionButton("Apply", null); apply.Location = new Point(227, 40); apply.DialogResult = DialogResult.OK;
                 link.Controls.Add(label); link.Controls.Add(id); link.Controls.Add(apply); link.AcceptButton = apply; PaintControls(link, BackColor);
-                link.HandleCreated += delegate { WindowCaption.Apply(link,draft.LightTheme,Tone(0x0d1014,0xeaf0f5),ForeColor); };
+                link.HandleCreated += delegate { WindowCaption.Initialize(link,draft.LightTheme,Tone(0x0d1014,0xeaf0f5),ForeColor); };
                 if (link.ShowDialog(this) != DialogResult.OK) return;
                 MarkEdited(); draft.SteamIds.Remove(name); draft.GameTitles.Remove(name);
                 if (id.Value > 0) draft.SteamIds[name] = (int)id.Value;
@@ -990,7 +990,7 @@ namespace VRMogger
             }
             else saveButton.Font = Font;
             if (status != null) status.Display(automation,draft.LightTheme);
-            WindowCaption.Apply(this,draft.LightTheme,Tone(0x0d1014,0xeaf0f5),ForeColor);
+            WindowCaption.ApplyColors(this,draft.LightTheme,Tone(0x0d1014,0xeaf0f5),ForeColor);
             themed = true;
             ApplyNavigation();
             Invalidate(true);
@@ -1078,7 +1078,7 @@ namespace VRMogger
                 revert.Name = "RevertNow"; keep.Name = "KeepDesktop";
                 dialog.CancelButton = revert; dialog.AcceptButton = revert;
                 PaintControls(dialog,BackColor);
-                dialog.HandleCreated += delegate { WindowCaption.Apply(dialog,draft.LightTheme,Tone(0x0d1014,0xeaf0f5),ForeColor); };
+                dialog.HandleCreated += delegate { WindowCaption.Initialize(dialog,draft.LightTheme,Tone(0x0d1014,0xeaf0f5),ForeColor); };
                 Action tick = delegate {
                     int seconds = secondsLeft();
                     if (seconds <= 0) dialog.DialogResult = DialogResult.Cancel;

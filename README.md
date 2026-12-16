@@ -6,7 +6,9 @@ A Windows tray app that applies a resolution and refresh rate per game and monit
 
 ## Beta status
 
-Version **1.7.0-beta.5** puts the live status and window buttons above the page title and game picker. Game settings share one row on wide displays and stack on smaller windows. To see the headset artwork, select **Appearance → Visual profile → High** and choose **Save changes**. Balanced remains the default. A fresh install or the first dashboard opened after upgrading from a version before 1.7 offers **Take the quick tour** and **I’ll look around myself**. Either choice is remembered locally. You can replay the tour from Appearance.
+Version **1.7.0-beta.6** requests native Windows 11 rounded corners for the dashboard and app dialogs in every visual profile. Windows keeps the edges square when maximized, snapped or running in a virtual machine. The app sets this preference once per window handle. It adds no animation, polling or background rendering.
+
+To see the headset artwork, select **Appearance → Visual profile → High** and choose **Save changes**. Balanced remains the default. A fresh install or the first dashboard opened after upgrading from a version before 1.7 offers **Take the quick tour** and **I’ll look around myself**. Either choice is remembered locally. You can replay the tour from Appearance.
 
 ## Use it
 

@@ -19,6 +19,7 @@ Before a public release, test on a Windows 11 machine with the monitor modes alr
 
 ## High profile and secondary display checks
 
+- On a physical Windows 11 desktop, check all four outer corners of a floating dashboard and its dialogs against a contrasting background. Try Low, Balanced, High and Custom in both themes. Maximize and snap to check for square edges, then restore and verify rounding returns. A virtual desktop or a client-area screenshot cannot confirm the visible corners.
 - Verify header dragging, double-click, minimize, maximize, restore and close at multiple DPI settings including a monitor with a negative desktop origin. Confirm the taskbar remains visible when maximized. Check that Windows high contrast uses its native caption.
 - In High, change themes, minimize, return, switch pages, choose local artwork and toggle Steam artwork. Verify the visor remains a still image while idle. Compare the same session with the window closed and minimized.
 - Start with no secondary screens opted in. Save one on an extended desktop. Confirm the primary, default and per-game targets stay available. A mode test must leave every screen connected. Try a duplicate desktop and an adapter without a stable identity.

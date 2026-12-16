@@ -5,9 +5,9 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyCompany("Kelly Label Studio x MK2XX2")]
 [assembly: AssemblyProduct("VR Mogger")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Kelly Label Studio x MK2XX2")]
-[assembly: AssemblyVersion("1.7.0.5")]
-[assembly: AssemblyFileVersion("1.7.0.5")]
-[assembly: AssemblyInformationalVersion("1.7.0-beta.5")]
+[assembly: AssemblyVersion("1.7.0.6")]
+[assembly: AssemblyFileVersion("1.7.0.6")]
+[assembly: AssemblyInformationalVersion("1.7.0-beta.6")]
 [assembly: ComVisible(false)]
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("VRMogger.Tests")]

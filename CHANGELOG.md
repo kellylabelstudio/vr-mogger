@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.0-beta.6
+
+- Ask Windows 11 to round the dashboard and dialog corners in Low, Balanced, High and Custom. Windows manages the frame and keeps snapped and maximized windows square.
+- Check the Windows corner preference where available and sample idle redraws in every profile, both open and minimized.
+
 ## 1.7.0-beta.5
 
 - Place the live automation status at the top left of the workspace, opposite the theme and window buttons. Move page titles and the game selector to a separate row.
