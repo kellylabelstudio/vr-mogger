@@ -337,7 +337,10 @@ namespace VRMogger
                     fieldGrid.Controls.Add(monitorCard,0,0); fieldGrid.Controls.Add(modeCard,paired ? 1 : 0,paired ? 0 : 1);
                     fieldGrid.ResumeLayout(true);
                 }
-                int heroHeight = Pixels(ClientSize.Height < Pixels(560) ? 193 : compact ? 212 : ClientSize.Height < Pixels(620) ? 226 : 260);
+                int heroHeight = Pixels(ClientSize.Height < Pixels(560) ? 193 : compact ? 212 : 260);
+                // Leave room for both mode cards before falling back to vertical scrolling.
+                if (paired && !compact)
+                    heroHeight = Math.Max(Pixels(216),Math.Min(heroHeight,ClientSize.Height-Pixels(442)));
                 if (preview.Height != heroHeight) preview.Height = heroHeight;
             }
             finally { arranging = false; }
@@ -383,15 +386,16 @@ namespace VRMogger
             monitorBox = Choice("Target monitor");
             Button refresh = ActionButton("Refresh", delegate { RefreshMonitors(); if (RefreshConnections != null) RefreshConnections(); });
             Push(display,Line(SectionHeading("Target monitor",0),refresh),12);
-            Push(display,monitorBox,12);
-            monitorStatus = LabelFor("", false); Push(display, monitorStatus, 4);
+            Push(display,monitorBox,20);
+            monitorStatus = LabelFor("", false); Push(display, monitorStatus, 6);
             desktopReadout = LabelFor("",true); desktopReadout.Name = "CurrentDesktop";
             Push(display,desktopReadout,0);
-            TableLayoutPanel mode = modeCard = Card(); mode.Name = "ModeCard"; Push(mode, SectionHeading("Default game mode",2), 10);
-            gameBox = new ModePicker("Default Mog Mode",false); Push(mode, gameBox, 6);
+            TableLayoutPanel mode = modeCard = Card(); mode.Name = "ModeCard"; Label defaultTitle = SectionHeading("Default game mode",2);
+            defaultTitle.Padding = new Padding(26,9,0,2); Push(mode,defaultTitle,8);
+            gameBox = new ModePicker("Default Mog Mode",false); Push(mode, gameBox, 12);
             testMode = ActionButton("Test this mode",delegate { TestSelectedMode(gameBox.SelectedMode); });
             testMode.Name = "TestMode"; testMode.Enabled = false;
-            previewScope = LabelFor("", false); Push(mode,previewScope,6);
+            previewScope = LabelFor("", false); Push(mode,previewScope,10);
             pinMode = ActionButton("Pin to tray",delegate {
                 DisplayTarget target = monitorBox.SelectedItem as DisplayTarget; DisplayMode value = gameBox.SelectedMode;
                 if (target == null || value == null) return;

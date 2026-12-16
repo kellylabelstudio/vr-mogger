@@ -385,7 +385,7 @@ internal static class SessionTests
                 {
                     for (int i=0;i<12;i++) { scan.BeginPoll(); watcher.Match(s,false,scan); }
                     Equal(12,scan.SnapshotCount);
-                    Assert(scan.EntriesVisited >= scan.NamesDecoded,"Decoded unrelated entries");
+                    Assert(scan.EntriesVisited > scan.NamesDecoded,"Expected to skip unrelated Windows process names");
                     Console.WriteLine("Default profile, 12 idle polls: " + scan.NamesDecoded + " of " + scan.EntriesVisited + " names decoded");
                 }
             });
@@ -1097,6 +1097,12 @@ internal static class SessionTests
                     Control monitor = form.Controls.Find("MonitorCard",true)[0], mode = form.Controls.Find("ModeCard",true)[0];
                     Rectangle first = monitor.RectangleToScreen(monitor.ClientRectangle);
                     Rectangle second = mode.RectangleToScreen(mode.ClientRectangle);
+                    if (size.Width >= 1000 && size.Height >= 660)
+                    {
+                        Panel pageView = monitor.Parent.Parent.Parent as Panel;
+                        Assert(pageView != null && pageView.AutoScroll && !pageView.VerticalScroll.Visible,
+                            "Desktop display page should fit without a scrollbar at " + size);
+                    }
                     bool sideBySide = size.Width - (compact ? 0 : 195) >= 735;
                     Assert(sideBySide ? second.Left >= first.Right : second.Top >= first.Bottom, "Display fields overlap at "+size);
                 }
