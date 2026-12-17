@@ -14,7 +14,7 @@ namespace VRMogger
 
         internal static readonly AutomationStatus Ready = new AutomationStatus(StatusTone.Ready,"Ready","Watching for your games");
         internal static readonly AutomationStatus Active = Working("In game","Game display mode is active");
-        internal static readonly AutomationStatus Manual = Working("Manual mode","Restore from the tray when finished");
+        internal static readonly AutomationStatus Manual = Working("Manual mode","Turn off Mog Mode to restore the desktop");
         internal static readonly AutomationStatus Testing = Working("Testing","Confirm the display mode or let it revert");
         internal static readonly AutomationStatus RestoreDelay = Working("Restoring soon","Waiting for the restore delay");
         internal static readonly AutomationStatus Held = Working("Desktop restored","Waiting for the current games to close");

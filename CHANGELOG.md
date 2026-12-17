@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.0-beta.7
+
+- Add a Mog Mode switch beside the game picker on Display. Switch immediately with the saved default or restore every active display, without saving edits.
+- Keep the switch in sync with the tray, hotkey, automatic sessions and restoration. Indicate an incomplete restore and let the user retry.
+
 ## 1.7.0-beta.6
 
 - Ask Windows 11 to round the dashboard and dialog corners in Low, Balanced, High and Custom. Windows manages the frame and keeps snapped and maximized windows square.

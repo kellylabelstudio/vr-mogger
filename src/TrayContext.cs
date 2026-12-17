@@ -106,7 +106,7 @@ namespace VRMogger
         private string lastTrigger, shownStatus;
         private AutomationStatus connection;
         private bool offerTour, updateClosing, initialized, disposed;
-        private bool settingsOpen, closing, ending, setupNeeded;
+        private bool settingsOpen, closing, ending, setupNeeded, defaultConnected;
         private string invalidConfigBackup, lastError;
         private long lastErrorAt;
 
@@ -136,7 +136,7 @@ namespace VRMogger
             if (string.IsNullOrEmpty(settings.DisplayId))
                 foreach (DisplayTarget target in displays.GetDisplays()) if (target.IsPrimary) { settings.DisplayId = target.Id; break; }
             controller.Configure(settings);
-            connection = MonitorSessions.CheckTargets(settings,displays);
+            connection = MonitorSessions.CheckTargets(settings,displays,out defaultConnected);
             BuildTray();
             controller.Error += Report;
             controller.Changed += UpdateStatus;
@@ -194,7 +194,7 @@ namespace VRMogger
             recoveryItem = new ToolStripMenuItem("Resolve saved recovery...", null, delegate { RecoverOnStartup(); }); menu.Items.Add(recoveryItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("About", null, delegate {
-                MessageBox.Show("VR Mogger 1.7.0-beta.6\nKelly Label Studio x MK2XX2\n\nOpen source under the MIT license.\nSteam artwork downloads are optional.\n\nCtrl+Alt+F9: switch / restore\n\nA lower desktop mode does not guarantee higher VR FPS.", "About VR Mogger", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("VR Mogger 1.7.0-beta.7\nKelly Label Studio x MK2XX2\n\nOpen source under the MIT license.\nSteam artwork downloads are optional.\n\nCtrl+Alt+F9: switch / restore\n\nA lower desktop mode does not guarantee higher VR FPS.", "About VR Mogger", MessageBoxButtons.OK, MessageBoxIcon.Information);
             });
             menu.Items.Add("Exit", null, delegate { ExitSafely(); });
             StudioMenu.Apply(menu,settings.LightTheme,Color.FromArgb(unchecked((int)0xff000000) | settings.AccentRgb));
@@ -340,7 +340,7 @@ namespace VRMogger
             }
             if (!candidate.ShareMedia) StopMedia();
             lastTrigger = null; settings = candidate; controller.Configure(settings);
-            connection = MonitorSessions.CheckTargets(settings,displays); shownStatus = null;
+            connection = MonitorSessions.CheckTargets(settings,displays,out defaultConnected); shownStatus = null;
             StudioMenu.Apply(tray.ContextMenuStrip,settings.LightTheme,Color.FromArgb(unchecked((int)0xff000000) | settings.AccentRgb));
             if (setupNeeded)
             {
@@ -372,7 +372,7 @@ namespace VRMogger
         {
             string error;
             if (!controller.BeginTest(id,mode,delegate { return clock.ElapsedMilliseconds; },out error))
-            { MessageBox.Show(dashboard,error,"Test display mode",MessageBoxButtons.OK,MessageBoxIcon.Information); return; }
+            { UpdateStatus(); MessageBox.Show(dashboard,error,"Test display mode",MessageBoxButtons.OK,MessageBoxIcon.Information); return; }
             bool keep = false;
             try { keep = dashboard.ConfirmMode(mode,delegate { return controller.TestSecondsLeft(clock.ElapsedMilliseconds); }); }
             finally
@@ -399,6 +399,7 @@ namespace VRMogger
                 using (dashboard = new SettingsForm(settings, displays, SaveSettings, icon, offerTour, lastTrigger))
                 {
                     dashboard.TestRequested = TestMode; dashboard.RefreshConnections = RefreshConnections;
+                    dashboard.MogModeRequested = ToggleMode;
                     RefreshConnections();
                     dashboard.WelcomeDismissed = delegate {
                         offerTour = false;
@@ -428,7 +429,8 @@ namespace VRMogger
         private void RefreshConnections()
         {
             if (closing || ending) return;
-            connection = MonitorSessions.CheckTargets(settings,displays);
+            connection = MonitorSessions.CheckTargets(settings,displays,out defaultConnected);
+            if (dashboard != null && !dashboard.IsDisposed) dashboard.RefreshDesktopReadout();
             UpdateStatus();
         }
         private void UpdateStatus()
@@ -440,6 +442,7 @@ namespace VRMogger
             if (dashboard != null && !dashboard.IsDisposed)
             {
                 dashboard.SetStatus(state);
+                dashboard.SetMogMode(controller.MasterSwitch(defaultConnected && !setupNeeded));
                 dashboard.SetTestAvailable(!controller.HasSession && !controller.RecoveryNeedsAttention && !ending);
             }
             if (shownStatus != status)

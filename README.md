@@ -6,7 +6,9 @@ A Windows tray app that applies a resolution and refresh rate per game and monit
 
 ## Beta status
 
-Version **1.7.0-beta.6** requests native Windows 11 rounded corners for the dashboard and app dialogs in every visual profile. Windows keeps the edges square when maximized, snapped or running in a virtual machine. The app sets this preference once per window handle. It adds no animation, polling or background rendering.
+Version **1.7.0-beta.7** adds a **Mog Mode** switch at the top right of **Display**. Turn it on to use the saved default immediately. Turn it off to restore all active displays, including any screens disconnected by Mog Mode. The preview selection and unsaved edits stay separate.
+
+VR Mogger requests native Windows 11 rounded corners for the dashboard and app dialogs in every visual profile. Windows keeps the edges square when maximized, snapped or running in a virtual machine. The app sets this preference once per window handle. It adds no animation, polling or background rendering.
 
 To see the headset artwork, select **Appearance → Visual profile → High** and choose **Save changes**. Balanced remains the default. A fresh install or the first dashboard opened after upgrading from a version before 1.7 offers **Take the quick tour** and **I’ll look around myself**. Either choice is remembered locally. You can replay the tour from Appearance.
 
@@ -19,7 +21,7 @@ To see the headset artwork, select **Appearance → Visual profile → High** an
 
 Use **Only trigger when SteamVR is running** if you want to avoid triggering for desktop-mode VRChat while SteamVR is closed. This checks SteamVR processes; it does not detect whether a headset is worn or which runtime a game actually uses.
 
-**Ctrl+Alt+F9** toggles manual Mog Mode and desktop restoration. Manual Mog Mode stays active until restored. Manually restoring while games are running suppresses automatic switching until they all close. The tray also provides **Pause automation**, **Switch**, **Restore**, and **Settings**.
+The **Mog Mode** switch and **Ctrl+Alt+F9** perform the same action. The switch follows the tray, running games and restore delay. A manual session stays on until you restore it. Turning the switch off keeps the desktop restored for games already running on each monitor. Future launches still switch automatically. A centered switch means restoration is pending. Check the monitor connection and click again to retry. The tray also provides **Pause automation**, **Switch**, **Restore**, and **Settings**.
 
 In **Games**, choose a target monitor or inherit the default. The resolution picker filters the adjacent refresh-rate picker to combinations offered by the driver. Games on different monitors switch and restore independently. Games sharing one monitor keep its first active mode until all of them close. If two games start together on the same monitor, list order breaks the tie. Secondary targets restore their captured mode. Pin a supported mode under **Display → Pin to tray**, then save.
 

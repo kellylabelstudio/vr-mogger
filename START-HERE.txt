@@ -1,4 +1,4 @@
-VR MOGGER 1.7.0-beta.6
+VR MOGGER 1.7.0-beta.7
 Kelly Label Studio x MK2XX2
 
 1. Installed copy: run the new Setup EXE and click Update. Leave setup
@@ -11,7 +11,9 @@ Kelly Label Studio x MK2XX2
 3. On a fresh install, the app sets up the primary monitor for VRChat and
    Beat Saber. On the first dashboard, choose Take the quick tour or
    I’ll look around myself. Replay the tour later from Appearance.
-4. In Display, select a game below the window buttons to preview its mode.
+4. On Display, turn on Mog Mode to use your saved default immediately.
+   Turn it off to restore all active displays. No save is required.
+   The game picker controls the preview. Save edits before using them.
    Test this mode tries the default mode on the selected monitor. Keep on desktop
    accepts it. Revert or wait ten seconds to restore your prior mode.
    In Games, try individual overrides with Test game mode.

@@ -49,6 +49,7 @@ namespace VRMogger
     {
         internal Color AccentColor;
         internal Action<Action<float>> Animate;
+        internal bool Prominent;
         private float position;
         internal StudioSwitch()
         {
@@ -57,27 +58,41 @@ namespace VRMogger
         }
         public override Size GetPreferredSize(Size proposed)
         {
+            if (Prominent)
+                return new Size(TextRenderer.MeasureText(Text,Font).Width + Font.Height*4 + 6, Font.Height*2 + 2);
             int gap = Math.Max(10,Font.Height/2);
             int track = Font.Height * 2;
             int width = proposed.Width > track + gap ? proposed.Width - track - gap : 1500;
             Size text = TextRenderer.MeasureText(Text,Font,new Size(width,0),TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
             return new Size(track+gap+text.Width,Math.Max(Font.Height+12,text.Height+8));
         }
-        protected override void OnCheckedChanged(EventArgs e)
+        protected override void OnCheckStateChanged(EventArgs e)
         {
-            float from = position, to = Checked ? 1f : 0f;
-            base.OnCheckedChanged(e);
+            float from = position, to = CheckState == CheckState.Indeterminate ? .5f : Checked ? 1f : 0f;
+            base.OnCheckStateChanged(e);
             if (!IsHandleCreated || !Visible || Animate == null) { position = to; Invalidate(); return; }
             Animate(delegate(float t) { position = from+(to-from)*t; Invalidate(); });
         }
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g=e.Graphics; g.Clear(BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
-            float h = Font.Height, w = h*2, y=(Height-h)/2f;
-            float x = Math.Max(1,Width-w-2);
-            Color off = Accent.Mix(BackColor,ForeColor,.38);
+            int inset = Prominent ? (int)(Font.Height*.6f) : 0;
+            float h = Font.Height*(Prominent ? 1.1f : 1f), w = h*2, y=(Height-h)/2f;
+            float x = Math.Max(1,Width-w-inset-2);
+            Color surface = BackColor, ink = ForeColor;
+            if (Prominent && !SystemInformation.HighContrast)
+            {
+                Color tint = Checked ? AccentColor : ForeColor;
+                surface = Accent.Mix(BackColor,tint,Checked ? .16 : .045);
+                if (Checked) ink = Accent.Legible(AccentColor,surface);
+                using (GraphicsPath face = StudioShape.Rounded(new RectangleF(.5f,.5f,Width-1.1f,Height-1.1f),Font.Height*.56f))
+                using (Brush fill = new SolidBrush(surface))
+                using (Pen edge = new Pen(Accent.Mix(BackColor,tint,Checked ? .45 : .16)))
+                { g.FillPath(fill,face); g.DrawPath(edge,face); }
+            }
+            Color off = Accent.Mix(surface,ForeColor,.38);
             Color track = Accent.Mix(off,AccentColor,position);
-            Color knob = Color.White;
+            Color knob = Prominent && Checked ? Accent.Ink(track) : Color.White;
             if (SystemInformation.HighContrast)
             {
                 track = Checked ? SystemColors.Highlight : SystemColors.Window;
@@ -96,10 +111,10 @@ namespace VRMogger
                 g.FillEllipse(thumb,dot);
                 using (Pen rim = new Pen(Color.FromArgb(85,Color.Black))) g.DrawEllipse(rim,dot);
             }
-            Rectangle text = new Rectangle(0,0,Math.Max(0,(int)x-10),Height);
-            TextRenderer.DrawText(g,Text,Font,text,Enabled ? ForeColor : SystemColors.GrayText,
-                TextFormatFlags.WordBreak | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-            if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g,text,ForeColor,BackColor);
+            Rectangle text = new Rectangle(inset,0,Math.Max(0,(int)x-inset-10),Height);
+            TextRenderer.DrawText(g,Text,Font,text,Enabled ? ink : SystemColors.GrayText,
+                (Prominent ? TextFormatFlags.SingleLine : TextFormatFlags.WordBreak) | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g,text,ink,surface);
         }
     }
 }

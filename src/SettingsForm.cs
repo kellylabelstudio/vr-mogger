@@ -82,6 +82,10 @@ namespace VRMogger
         }
         private bool trialAllowed;
         internal Action<string,DisplayMode> TestRequested;
+        internal Action MogModeRequested;
+        private StudioSwitch mogMode;
+        private FlowLayoutPanel displayActions;
+        private MogModeState? mogState;
         private ComboBox previewGame;
         private Button colorPicker, tourNext;
         private AccentPalette accentPalette;
@@ -251,13 +255,26 @@ namespace VRMogger
             };
             previewGame.AccessibleName = "Preview game";
             tips.SetToolTip(previewGame,"Preview this game’s display settings");
+            // This is a live command. Only a session update can move the switch.
+            mogMode = new StudioSwitch {
+                Name = "MogMode", Text = "Mog Mode", AccessibleName = "Mog Mode",
+                AutoCheck = false, Enabled = false, Prominent = true, Font = strongFont,
+                Margin = Padding.Empty, Anchor = AnchorStyles.Left, Animate = Animate
+            };
+            mogMode.Click += delegate {
+                if (mogMode.Enabled && MogModeRequested != null) MogModeRequested();
+            };
+            displayActions = Flow(); displayActions.WrapContents = false;
+            previewGame.Dock = DockStyle.None; previewGame.Anchor = AnchorStyles.Left;
+            previewGame.Margin = new Padding(0,0,16,0);
+            displayActions.Controls.Add(previewGame); displayActions.Controls.Add(mogMode);
             // Window commands stay fixed across pages. Page-specific controls have their own row.
             status = new StatusReadout { Font = smallFont, Height = smallFont.Height + 12, Tag = "muted" };
             SetStatus(automation);
             TableLayoutPanel header = Stack();
             headerArea = Line(status,FrameTools()); headerArea.Name = "TitleBar";
             Push(header,headerArea,10);
-            TableLayoutPanel pageHeading = Line(headings,previewGame); pageHeading.Name = "PageHeading";
+            TableLayoutPanel pageHeading = Line(headings,displayActions); pageHeading.Name = "PageHeading";
             Push(header,pageHeading,0);
             tourText = LabelFor("", false);
             Button skip = ActionButton("Skip", delegate { EndTour(); }); skip.Name = "SkipTour";
@@ -320,7 +337,6 @@ namespace VRMogger
                     brand.Visible = !compact;
                     shortcut.Visible = !compact;
                     subtitle.Visible = !compact;
-                    previewGame.Width = Pixels(compact ? 164 : 199);
                     links.Controls.Clear(); links.ColumnStyles.Clear(); links.RowStyles.Clear();
                     links.ColumnCount = compact ? nav.Length : 1; links.RowCount = compact ? 1 : nav.Length;
                     for (int col = 0; col < links.ColumnCount; col++) links.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/links.ColumnCount));
@@ -337,6 +353,9 @@ namespace VRMogger
                     footer.Padding = new Padding(inset,vertical,inset,vertical);
                     links.ResumeLayout(true); rail.ResumeLayout(true); workspace.ResumeLayout(true);
                 }
+                int contentWidth = ClientSize.Width - (compact ? 0 : rail.Width) - workspace.Padding.Horizontal;
+                int pickerWidth = Pixels(contentWidth < Pixels(490) ? 122 : contentWidth < Pixels(620) ? 145 : 199);
+                if (previewGame.Width != pickerWidth) previewGame.Width = pickerWidth;
                 bool paired = ClientSize.Width - (compact ? 0 : rail.Width) >= Pixels(735);
                 if (accentPalette != null) accentPalette.SetColumns(paired ? 8 : 4);
                 if (pairedFields != paired)
@@ -508,6 +527,7 @@ namespace VRMogger
             }
             preview.Visible = fieldGrid.Visible = !open;
             extraCard.Visible = open;
+            displayActions.Visible = !open;
             previewGame.Visible = !open && previewGame.Items.Count>0;
             title.Text = open ? "Displays" : titles[0];
             subtitle.Text = open ? "Manage your monitor setup." : subtitles[0];
@@ -959,6 +979,7 @@ namespace VRMogger
             pages[index].BringToFront();
             title.Text = titles[index]; subtitle.Text = subtitles[index];
             subtitle.Visible = compactLayout != true;
+            displayActions.Visible = index == 0;
             previewGame.Visible = index == 0 && previewGame.Items.Count != 0;
             if (index == 0) UpdateOtherDisplays();
             if (!themed) ApplyTheme(); else ApplyNavigation();
@@ -1090,6 +1111,22 @@ namespace VRMogger
             }
         }
 
+        internal void SetMogMode(MogModeState state)
+        {
+            if (mogState == state) return;
+            mogState = state;
+            mogMode.Enabled = state != MogModeState.Unavailable && MogModeRequested != null;
+            mogMode.CheckState = state == MogModeState.On ? CheckState.Checked :
+                state == MogModeState.RestorePending ? CheckState.Indeterminate : CheckState.Unchecked;
+            string hint = state == MogModeState.On ? "Turn off Mog Mode and restore all active displays now." :
+                state == MogModeState.RestorePending ? "Restore pending. Click to retry restoring the desktop." :
+                state == MogModeState.Off ? "Turn on Mog Mode using the saved default monitor and mode. Unsaved changes stay in the editor." :
+                "Finish setup, testing or recovery and connect the saved monitor to switch modes.";
+            mogMode.AccessibleDescription = hint;
+            tips.SetToolTip(mogMode,hint);
+            if (shown) RefreshDesktopReadout();
+        }
+
         internal void SetStatus(AutomationStatus state)
         {
             if (automation.Label != state.Label || automation.Detail != state.Detail || status.AccessibleName == null)
@@ -1162,6 +1199,30 @@ namespace VRMogger
             LoadModes();
             if (failure != null) { monitorStatus.Text = failure; saveButton.Enabled = false; }
         }
+        // A live switch must not repopulate the editor or replace an unsaved selection.
+        internal void RefreshDesktopReadout()
+        {
+            DisplayTarget target = monitorBox.SelectedItem as DisplayTarget;
+            if (!shown || loadingMonitors || target == null) return;
+            DisplayMode actual; string error;
+            try
+            {
+                if (!displays.TryGetCurrent(target.Id,out actual,out error)) actual = null;
+            }
+            catch (Exception ex) { error = ex.Message; actual = null; }
+            if (object.Equals(current,actual)) return;
+            current = actual;
+            monitorStatus.Text = current == null ? error : "Current desktop";
+            UpdateDesktopText();
+            UpdatePreview();
+            UpdateOtherDisplays();
+            SetTestAvailable(trialAllowed);
+        }
+        private void UpdateDesktopText()
+        {
+            desktopReadout.Text = current == null ? "" : current.Width + " × " + current.Height + "    ·    " +
+                (current.Refresh > 1 ? current.Refresh + " Hz" : "Default refresh");
+        }
         private void LoadModes()
         {
             DisplayMode game = gameBox.SelectedMode ?? draft.GameMode;
@@ -1179,8 +1240,7 @@ namespace VRMogger
                     IList<DisplayMode> modes = displays.GetModes(target.Id);
                     gameBox.SetModes(modes,modes.Contains(game) ? game : current); desktopBox.SetModes(modes,modes.Contains(desktop) ? desktop : current);
                     monitorStatus.Text = modes.Count == 0 ? "No supported modes found." : "Current desktop";
-                    desktopReadout.Text = current.Width + " × " + current.Height + "    ·    " +
-                        (current.Refresh > 1 ? current.Refresh + " Hz" : "Default refresh");
+                    UpdateDesktopText();
                     saveButton.Enabled = modes.Count > 0;
                 }
             }

@@ -7,6 +7,8 @@ using System.Text;
 
 namespace VRMogger
 {
+    internal enum MogModeState { Unavailable, Off, On, RestorePending }
+
     // Every target has its own journal, display capture and restore deadline.
     internal sealed class MonitorSessions : IDisposable
     {
@@ -36,6 +38,15 @@ namespace VRMogger
         internal IEnumerable<Slot> Slots { get { return slots.ToArray(); } }
         internal bool HasSession { get { return slots.Exists(s => s.Session.HasSession); } }
         internal bool RecoveryNeedsAttention { get { return Other.NeedsRecovery || slots.Exists(s => s.Session.RecoveryNeedsAttention); } }
+        internal MogModeState MasterSwitch(bool canStart)
+        {
+            // A ten-second test has its own confirmation. A startup recovery requires an explicit decision.
+            if (trial != null || Other.AwaitingDecision) return MogModeState.Unavailable;
+            if (slots.Exists(s => s.Session.IsActive)) return MogModeState.On;
+            if (HasSession || Other.NeedsRecovery) return MogModeState.RestorePending;
+            return canStart && !RecoveryNeedsAttention ? MogModeState.Off : MogModeState.Unavailable;
+        }
+
         internal AutomationStatus Describe(bool setupNeeded,bool hasGames,AutomationStatus connection)
         {
             if (RecoveryNeedsAttention) return AutomationStatus.Recovery;
@@ -64,8 +75,15 @@ namespace VRMogger
         }
         internal static AutomationStatus CheckTargets(Settings settings,IDisplayService displays)
         {
+            bool ignored;
+            return CheckTargets(settings,displays,out ignored);
+        }
+        internal static AutomationStatus CheckTargets(Settings settings,IDisplayService displays,out bool defaultConnected)
+        {
+            defaultConnected = false;
             try {
                 HashSet<string> available = new HashSet<string>(displays.GetDisplays().Select(d => d.Id),StringComparer.OrdinalIgnoreCase);
+                defaultConnected = available.Contains(settings.DisplayId);
                 HashSet<string> targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 if (!string.IsNullOrEmpty(settings.DisplayId)) targets.Add(settings.DisplayId);
                 foreach (string game in settings.Triggers)

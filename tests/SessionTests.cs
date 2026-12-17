@@ -476,6 +476,8 @@ internal static class SessionTests
         Test("Interrupted display session waits for an explicit recovery answer", ExtraRestart);
         Test("Secondary screens are local, opt-in and hidden on a single display", ExtraSettings);
         Test("Settings window layout and screenshot", UiScreenshot);
+        Test("Mog Mode switch follows live sessions without saving or replacing edits", MasterSwitchFlow);
+        Test("Master switch restores every target, handles failure and respects test mode", MasterSessions);
         Test("Window commands, status and page header occupy separate rows above the slim footer", DashboardRows);
         Test("Game fields and action buttons have clear gaps on wide and narrow layouts", FieldSpacing);
         Test("Dashboard reflows across sizes and keeps the credit and actions visible", ResponsiveDashboard);
@@ -645,10 +647,16 @@ internal static class SessionTests
             {
                 fleet.Configure(f.Settings); Equal(AutomationStatus.Ready,fleet.Describe(false,true,null));
                 Equal(AutomationStatus.NoGames,fleet.Describe(false,false,null)); Equal(AutomationStatus.Setup,fleet.Describe(true,true,null));
+                bool connected;
                 Equal(null,MonitorSessions.CheckTargets(f.Settings,f.Displays)); f.Settings.GameDisplays["VRChat.exe"] = "lost";
-                Equal(AutomationStatus.PartialConnection,MonitorSessions.CheckTargets(f.Settings,f.Displays));
+                Equal(AutomationStatus.PartialConnection,MonitorSessions.CheckTargets(f.Settings,f.Displays,out connected));
+                Assert(connected,"Missing game monitor blocked a connected default");
                 Equal(AutomationStatus.PartialConnection,fleet.Describe(false,true,AutomationStatus.PartialConnection));
                 f.Displays.Current.Remove("laptop");
+                f.Settings.GameDisplays["VRChat.exe"]="external";
+                Equal(AutomationStatus.PartialConnection,MonitorSessions.CheckTargets(f.Settings,f.Displays,out connected));
+                Assert(!connected,"Missing default was switchable");
+                f.Settings.GameDisplays.Clear();
                 Equal(AutomationStatus.Disconnected,MonitorSessions.CheckTargets(f.Settings,f.Displays));
                 f.Displays.Current.Add("laptop",Desktop);
                 Equal(AutomationStatus.Disconnected,fleet.Describe(false,true,AutomationStatus.Disconnected));
@@ -1187,6 +1195,7 @@ internal static class SessionTests
             using (MonitorSessions next=new MonitorSessions(f.Displays,dir,outputs))
             {
                 next.Configure(f.Settings); Assert(next.Other.AwaitingDecision,"Missing recovery prompt");
+                Equal(MogModeState.Unavailable,next.MasterSwitch(true));
                 next.Poll(false,1000); next.TryRestore(3000,out error); Equal(0,outputs.Restores);
                 Equal(Game,f.Displays.Current["laptop"]);
                 Assert(next.Other.Restore(out error),error); Assert(next.TryRestore(4000,out error),error);
@@ -1231,6 +1240,93 @@ internal static class SessionTests
         } finally { Directory.Delete(dir,true); }
     }
 
+    private static void MasterSwitchFlow()
+    {
+        string dir=TempFolder(); Fixture f=new Fixture(); int saves=0, clicks=0;
+        f.Settings.Visuals=VisualProfile.High;
+        try
+        {
+            using (MonitorSessions fleet=new MonitorSessions(f.Displays,dir,new FakeOutputs()))
+            using (SettingsForm form=new SettingsForm(f.Settings,f.Displays,delegate { saves++; return null; },SystemIcons.Application))
+            {
+                fleet.Configure(f.Settings);
+                form.TestRequested=delegate { };
+                fleet.Changed=delegate {
+                    form.SetStatus(fleet.Describe(false,f.Settings.Triggers.Count>0,null));
+                    form.SetMogMode(fleet.MasterSwitch(true));
+                    form.SetTestAvailable(!fleet.HasSession);
+                };
+                form.MogModeRequested=delegate {
+                    clicks++;
+                    string problem;
+                    if (fleet.HasSession) fleet.ManualRestore(clicks,out problem);
+                    else fleet.TryEnter(f.Settings,true,clicks,out problem);
+                    fleet.Changed();
+                };
+                fleet.Changed(); form.Show(); Application.DoEvents();
+                CheckBox master=FindCheck(form,"Mog Mode");
+                Assert(master.Visible && master.Enabled && !master.Checked && !master.AutoCheck,"No usable switch without watched games");
+                Assert(!form.Controls.Find("Preview game",true)[0].Visible,"Empty picker visible");
+                master.AccessibilityObject.DoDefaultAction(); Application.DoEvents();
+                Equal(1,clicks); Equal(Game,f.Displays.Current["laptop"]);
+                Assert(master.Checked && form.Visible && form.CanCloseForUpdate,"Switch was treated as a draft edit");
+                Assert(!ButtonNamed(form,"TestMode").Enabled,"Mode test available during Mog Mode");
+                Assert(form.Controls.Find("CurrentDesktop",true)[0].Text.Contains("1280"),"Stale desktop mode");
+                master.AccessibilityObject.DoDefaultAction(); Application.DoEvents();
+                Equal(2,clicks); Equal(Desktop,f.Displays.Current["laptop"]); Assert(!master.Checked,"Off still checked");
+                f.Settings.Triggers.Add("VRChat.exe"); fleet.Configure(f.Settings);
+                fleet.Poll(true,10,delegate { return "VRChat.exe"; });
+                Assert(master.Checked,"Automatic entry did not update the switch"); Equal(2,clicks);
+                fleet.Poll(true,20,delegate { return null; });
+                Assert(master.Checked,"Restore delay dropped live state early");
+                fleet.Poll(true,10021,delegate { return null; });
+                Assert(!master.Checked,"Restore did not update the switch"); Equal(2,clicks);
+                ComboBox sizes=(ComboBox)form.Controls.Find("Default Mog Mode resolution",true)[0];
+                sizes.SelectedItem="2560 × 1440"; ButtonNamed(form,"Theme").PerformClick();
+                f.Displays.FailApply=true; master.AccessibilityObject.DoDefaultAction();
+                Assert(!master.Checked,"Driver rejection left switch on"); Equal(Desktop,f.Displays.Current["laptop"]);
+                f.Displays.FailApply=false; master.AccessibilityObject.DoDefaultAction();
+                Equal(Game,f.Displays.Current["laptop"]); Equal("2560 × 1440",sizes.SelectedItem);
+                f.Displays.FailRestore=true; master.AccessibilityObject.DoDefaultAction();
+                Equal(CheckState.Indeterminate,master.CheckState);
+                f.Displays.FailRestore=false; master.AccessibilityObject.DoDefaultAction();
+                Assert(!master.Checked && master.Enabled && !form.CanCloseForUpdate,"Retry lost editor state");
+                Equal(6,clicks); Equal(0,saves); Equal("2560 × 1440",sizes.SelectedItem);
+                Equal(Desktop,f.Displays.Current["laptop"]);
+            }
+        } finally { Directory.Delete(dir,true); }
+    }
+    private static void MasterSessions()
+    {
+        string dir=TempFolder(); Fixture f=new Fixture(); FakeOutputs outputs=new FakeOutputs(); string error;
+        try
+        {
+            using (MonitorSessions fleet=new MonitorSessions(f.Displays,dir,outputs))
+            {
+                DisplayMode second=f.Displays.Current["external"];
+                f.Displays.Current["side"]=Desktop; f.Settings.OffDisplays.Add("side");
+                f.Settings.Triggers.AddRange(new[]{"VRChat.exe","Beat Saber.exe"});
+                f.Settings.GameDisplays["Beat Saber.exe"]="external";
+                fleet.Configure(f.Settings); Equal(MogModeState.Unavailable,fleet.MasterSwitch(false));
+                Assert(fleet.BeginTest("laptop",Game,delegate { return 0L; },out error),error);
+                Equal(MogModeState.Unavailable,fleet.MasterSwitch(true));
+                Assert(fleet.FinishTest(false,1,out error),error);
+                Equal(MogModeState.Off,fleet.MasterSwitch(true));
+                fleet.Poll(true,2,slot=>slot.Profile.Triggers[0]);
+                Equal(MogModeState.On,fleet.MasterSwitch(false)); Equal(1,outputs.Switches);
+                Assert(fleet.ManualRestore(3,out error),error); Equal(1,outputs.Restores);
+                fleet.Poll(true,4,slot=>slot.Profile.Triggers[0]);
+                Equal(MogModeState.Off,fleet.MasterSwitch(true));
+                Equal(Desktop,f.Displays.Current["laptop"]); Equal(second,f.Displays.Current["external"]);
+                fleet.Poll(true,5,delegate { return null; });
+                fleet.Poll(true,6,slot=>slot.Profile.Triggers[0]); Equal(MogModeState.On,fleet.MasterSwitch(true));
+                f.Displays.FailRestore=true; Assert(!fleet.ManualRestore(7,out error),"Restore failure not reported");
+                Equal(MogModeState.RestorePending,fleet.MasterSwitch(false));
+                f.Displays.FailRestore=false; Assert(fleet.ManualRestore(8,out error),error);
+                Equal(MogModeState.Off,fleet.MasterSwitch(true));
+            }
+        } finally { Directory.Delete(dir,true); }
+    }
     private static void UiScreenshot()
     {
         Fixture f = new Fixture(); f.Settings.Triggers.Add("VRChat.exe"); f.Settings.Triggers.Add("Beat Saber.exe");
@@ -1244,8 +1340,17 @@ internal static class SessionTests
             Console.WriteLine("Settings dimensions: " + form.Width + " x " + form.Height + "; client " + form.ClientSize + "; content " + form.Controls[0].Size);
             string output = Environment.GetEnvironmentVariable("VRMOGGER_TEST_OUTPUT") ?? Path.GetDirectoryName(Application.ExecutablePath);
             Directory.CreateDirectory(output);
+            form.MogModeRequested=delegate { }; form.SetMogMode(MogModeState.Off);
             form.TestRequested = delegate { }; form.SetTestAvailable(true); Application.DoEvents();
             SavePreview(form, output, "settings-preview.png");
+            string error;
+            Assert(f.Controller.TryEnter(f.Settings,true,0,out error),error);
+            form.SetStatus(f.Controller.State); form.SetMogMode(MogModeState.On); form.SetTestAvailable(false);
+            for (int i=0;i<12;i++) { Thread.Sleep(20); Application.DoEvents(); }
+            SavePreview(form,output,"mog-on-preview.png");
+            Assert(f.Controller.ManualRestore(1,out error),error);
+            form.SetStatus(f.Controller.State); form.SetMogMode(MogModeState.Off); form.SetTestAvailable(true);
+            for (int i=0;i<12;i++) { Thread.Sleep(20); Application.DoEvents(); }
             ButtonNamed(form,"CompareMode").PerformClick(); Application.DoEvents();
             SavePreview(form, output, "desktop-preview.png");
             ButtonNamed(form,"CompareMode").PerformClick(); Application.DoEvents();
@@ -1317,7 +1422,7 @@ internal static class SessionTests
         {
             form.Show(); Application.DoEvents();
             float dpi; using (Graphics g=form.CreateGraphics()) dpi=g.DpiX/96f;
-            foreach (int width in new[] { 1010,545,454,1100 })
+            foreach (int width in new[] { 1010,790,805,545,454,1100 })
             {
                 form.ClientSize=new Size((int)(width*dpi),(int)(680*dpi));
                 foreach (string page in new[] { "Display","Games","Preferences","Appearance" })
@@ -1332,9 +1437,16 @@ internal static class SessionTests
                     if (page=="Display")
                     {
                         Rectangle picker=BoundsOf(form,"Preview game");
+                        Rectangle master=BoundsOf(form,"MogMode");
                         Assert(picker.Top>=tools.Bottom+6*dpi && picker.Left>=heading.Right+8*dpi &&
-                            Math.Abs(picker.Right-tools.Right)<=2,"Game picker is crowded or misaligned at "+width);
+                            master.Left>=picker.Right+12*dpi && Math.Abs(master.Right-tools.Right)<=2 &&
+                            Math.Abs(master.Top+master.Bottom-picker.Top-picker.Bottom)<=4 &&
+                            master.Top>=tools.Bottom+6*dpi && master.Bottom+8*dpi<=BoundsOf(form,"ModePreview").Top,
+                            "Crowded Display header at "+width+": "+heading+" "+picker+" "+master+" "+tools);
+                        CheckBox toggle=FindCheck(form,"Mog Mode");
+                        Assert(toggle.Width>=toggle.GetPreferredSize(Size.Empty).Width,"Mog Mode text clipped");
                     }
+                    else Assert(!FindCheck(form,"Mog Mode").Visible,"Master switch visible on "+page);
                     Rectangle footer=BoundsOf(form,"Footer"), close=BoundsOf(form,"CloseDashboard");
                     Rectangle save=BoundsOf(form,"Save"), credit=BoundsOf(form,"StudioCredit");
                     Assert(footer.Contains(credit) && footer.Contains(close) && footer.Contains(save) &&
@@ -1404,6 +1516,7 @@ internal static class SessionTests
         string output = Environment.GetEnvironmentVariable("VRMOGGER_TEST_OUTPUT") ?? Path.GetDirectoryName(Application.ExecutablePath);
         using (SettingsForm form = new SettingsForm(f.Settings,f.Displays,delegate { return null; },SystemIcons.Application,false,null,sample))
         {
+            form.MogModeRequested=delegate { }; form.SetMogMode(MogModeState.Off);
             form.Show(); Application.DoEvents();
             if (!string.IsNullOrEmpty(sample)) WaitFor(delegate { return ((ModePreview)form.Controls.Find("ModePreview",true)[0]).HasHero; });
             float dpi; using (Graphics g = form.CreateGraphics()) dpi = g.DpiX / 96f;
