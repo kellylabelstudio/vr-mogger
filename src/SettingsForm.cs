@@ -87,6 +87,7 @@ namespace VRMogger
         private FlowLayoutPanel displayActions;
         private MogModeState? mogState;
         private ComboBox previewGame;
+        private Panel previewGameField;
         private Button colorPicker, tourNext;
         private AccentPalette accentPalette;
         private Label tourText;
@@ -248,7 +249,7 @@ namespace VRMogger
                 MarkEdited(); draft.LightTheme = !draft.LightTheme; ApplyTheme();
                 Animate(delegate(float t) { pill.Progress = t; pill.Invalidate(); });
             };
-            previewGame = Choice("Preview game"); previewGame.Width = 174; previewGame.FormattingEnabled = true;
+            previewGame = Choice("Preview game"); previewGame.FormattingEnabled = true;
             previewGame.Format += delegate(object sender, ListControlConvertEventArgs e) { e.Value = SteamGame.ForTrigger((string)e.ListItem, draft).Title; };
             previewGame.SelectedIndexChanged += delegate {
                 if (!syncing && previewGame.SelectedItem != null) triggers.SelectedItem = previewGame.SelectedItem;
@@ -265,9 +266,10 @@ namespace VRMogger
                 if (mogMode.Enabled && MogModeRequested != null) MogModeRequested();
             };
             displayActions = Flow(); displayActions.WrapContents = false;
-            previewGame.Dock = DockStyle.None; previewGame.Anchor = AnchorStyles.Left;
-            previewGame.Margin = new Padding(0,0,16,0);
-            displayActions.Controls.Add(previewGame); displayActions.Controls.Add(mogMode);
+            previewGameField = StudioChoice.Field(previewGame);
+            previewGameField.Dock = DockStyle.None; previewGameField.Anchor = AnchorStyles.Left;
+            previewGameField.Margin = new Padding(0,0,16,0);
+            displayActions.Controls.Add(previewGameField); displayActions.Controls.Add(mogMode);
             // Window commands stay fixed across pages. Page-specific controls have their own row.
             status = new StatusReadout { Font = smallFont, Height = smallFont.Height + 12, Tag = "muted" };
             SetStatus(automation);
@@ -355,7 +357,7 @@ namespace VRMogger
                 }
                 int contentWidth = ClientSize.Width - (compact ? 0 : rail.Width) - workspace.Padding.Horizontal;
                 int pickerWidth = Pixels(contentWidth < Pixels(490) ? 122 : contentWidth < Pixels(620) ? 145 : 199);
-                if (previewGame.Width != pickerWidth) previewGame.Width = pickerWidth;
+                if (previewGameField.Width != pickerWidth) previewGameField.Width = pickerWidth;
                 bool paired = ClientSize.Width - (compact ? 0 : rail.Width) >= Pixels(735);
                 if (accentPalette != null) accentPalette.SetColumns(paired ? 8 : 4);
                 if (pairedFields != paired)
@@ -528,7 +530,7 @@ namespace VRMogger
             preview.Visible = fieldGrid.Visible = !open;
             extraCard.Visible = open;
             displayActions.Visible = !open;
-            previewGame.Visible = !open && previewGame.Items.Count>0;
+            previewGameField.Visible = !open && previewGame.Items.Count>0;
             title.Text = open ? "Displays" : titles[0];
             subtitle.Text = open ? "Manage your monitor setup." : subtitles[0];
             if (navigating) return;
@@ -963,7 +965,7 @@ namespace VRMogger
                 previewGame.BeginUpdate(); previewGame.Items.Clear();
                 foreach (string n in triggers.Items) previewGame.Items.Add(n);
                 previewGame.SelectedItem = triggers.SelectedItem; previewGame.Enabled = previewGame.Items.Count > 0;
-                previewGame.Visible = section == 0 && previewGame.Enabled;
+                previewGameField.Visible = section == 0 && previewGame.Enabled;
             }
             finally { previewGame.EndUpdate(); syncing = false; }
             UpdatePreview(); RefreshArtwork();
@@ -980,7 +982,7 @@ namespace VRMogger
             title.Text = titles[index]; subtitle.Text = subtitles[index];
             subtitle.Visible = compactLayout != true;
             displayActions.Visible = index == 0;
-            previewGame.Visible = index == 0 && previewGame.Items.Count != 0;
+            previewGameField.Visible = index == 0 && previewGame.Items.Count != 0;
             if (index == 0) UpdateOtherDisplays();
             if (!themed) ApplyTheme(); else ApplyNavigation();
             RefreshArtwork();
